@@ -164,10 +164,11 @@ M2_ARM_OPTIONAL = frozenset({"debug.phxfb_zerocopy"})
 # After the arm, these must read back before the hold may be released.
 M2_ARM_READBACK = ("debug.nvaccelfb", "debug.nvaccel_iop", "debug.phxagdc")
 
-# The single PCI provider this machine's panel and accelerator belong to (1002:1900, little-endian bytes as
+# The single PCI provider this machine's panel and accelerator belong to (1002:1900 Hawk Point or
+# 1002:15bf Phoenix1, e.g. the Ryzen 7 8700G; little-endian bytes as
 # `ioreg -a` reports them). The M2 probe binds every observation to THIS provider rather than to a class count.
 M2_TARGET_VENDOR = b"\x02\x10\x00\x00"
-M2_TARGET_DEVICE = b"\x00\x19\x00\x00"
+M2_TARGET_DEVICES = (b"\x00\x19\x00\x00", b"\xbf\x15\x00\x00")
 # PhxAMDFB::start sets IOFBDependentID = 'PHXF' << 32 | 1 and IOFBDependentIndex = 0 (src/phxaccel/accel/phxfb.cpp).
 M2_DEPENDENT_ID = (0x50485846 << 32) | 1
 M2_DEPENDENT_INDEX = 0
@@ -686,7 +687,7 @@ def parse_m2_topology(blob):
 
     `ioreg -a -l -r -d 2 -c IOPCIDevice` returns every PCI provider as a plist root, its services as direct
     children and their user clients one level deeper. The M2 target is the single PhxAMDFB service of the
-    single 1002:1900 provider; the startup bits come from that provider's PhxBringup child, and the display
+    single 1002:1900 or 1002:15bf provider; the startup bits come from that provider's PhxBringup child, and the display
     machine's NMXAccel is counted on the same provider. A class-count grep cannot distinguish another
     provider's head or a second PCI device, so the runner never uses one for the M2 path. The function is
     pure; `read_ok` false means the snapshot itself is unusable, not that the target is absent.
@@ -710,7 +711,7 @@ def parse_m2_topology(blob):
     result["read_ok"] = True
     providers = [entry for entry in value if entry.get("IOObjectClass") == "IOPCIDevice"
                  and entry.get("vendor-id") == M2_TARGET_VENDOR
-                 and entry.get("device-id") == M2_TARGET_DEVICE]
+                 and entry.get("device-id") in M2_TARGET_DEVICES]
     result["provider_count"] = len(providers)
     # Count every PhxAMDFB under every provider, not only the target's: a second panel is ambiguous even when
     # it belongs to another provider.

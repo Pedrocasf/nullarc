@@ -9,6 +9,7 @@
 | | |
 |---|---|
 | **GPU** | AMD Radeon 780M (Phoenix / Hawk Point, `gfx1103`, PCI `1002:15bf` / `1002:1900`). Verified live baseline: **ThinkBook 16 G6 AHP** (Ryzen 7 8845H, 2560×1600 120 Hz eDP). |
+| **Ryzen 7 8700G** | Experimental, never booted live. Read [RYZEN-8700G.md](RYZEN-8700G.md) first. |
 | **macOS** | macOS Tahoe 26.7.2 (`25G332`), booting via OpenCore. |
 | **OpenCore** | Working base configuration (Lilu 1.7.3+, VirtualSMC, etc. — see [`hardware/REQUIRED_KEXTS.md`](../hardware/REQUIRED_KEXTS.md)). Live ThinkBook EFI repo: `AgnoyZ/thinkbook-16-g6-ahp-hackintosh`. |
 | **Release** | `nullarc-v0.4.0-macos26-x86_64.tar.gz` and `SHA256SUMS.txt` from **[AgnoyZ/nullarc Releases](https://github.com/AgnoyZ/nullarc/releases)**. Verify with `shasum -a 256 -c SHA256SUMS.txt`. |

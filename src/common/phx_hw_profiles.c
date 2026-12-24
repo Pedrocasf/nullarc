@@ -469,8 +469,9 @@ static void phx_refine_subsku(phx_hw_profile_t *p, uint16_t rev_id, uint16_t cu_
             }
             p->cu_active_count = cu_count;
         } else if (rev_id != PHX_PCI_REV_ANY) {
-            /* Known 760M rev IDs on Phoenix1/Hawk Point (e.g. 0x05, 0x06, 0xc2, 0xc3, 0xca). */
-            if (rev_id == 0x05u || rev_id == 0x06u || rev_id == 0xc2u ||
+            /* Known 760M rev IDs on Phoenix1/Hawk Point (e.g. 0x05, 0xc2, 0xc3, 0xca).
+             * Phoenix1 rev 0x06 is the 12-CU 780M of the Ryzen 7 8700G, not a 760M. */
+            if (rev_id == 0x05u || (is_hawk && rev_id == 0x06u) || rev_id == 0xc2u ||
                 rev_id == 0xc3u || rev_id == 0xcau || rev_id == 0xcbu) {
                 is_760m = true;
             }

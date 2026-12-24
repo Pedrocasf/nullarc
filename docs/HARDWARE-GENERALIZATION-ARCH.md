@@ -51,10 +51,10 @@ Every ThinkBook 16 G6+ AHP, Radeon 780M (`gfx1103`), fixed-UMA/BAR0, display pan
 | `src/phxprobe/Info.plist:32` & `src/kext/Info.plist:32` | Same 4-ID `IOPCIMatch` | Align probe and driver matching with `phx_hw_profiles.h`. |
 | `src/phxaccel/PhxHardwarePolicy.hpp:6-8` | `allowDevice()` hardcodes `darwinMajor == 25 && vendor == 0x1002 && device == 0x1900` | Rejects `0x15bf` (Phoenix1 780M/760M) and `0x15c8` (740M) on non-Hawk-Point hosts. Replace with `phx_hw_profile_is_admitted()`. |
 | `src/phxbringup/core/ip/smu13.cpp:277-281` | Hardcoded PCI allowlist `0x15bf`, `0x15c8`, `0x1900` for SMU 13.0.4 | Does not distinguish `13.0.4` vs `13.0.11` (Phoenix2 `0x15c8` uses `MP1` base index 0, not 1) or dGPU SMU `13.0.0/13.0.7/13.0.10`. Replace with `profile.smu_ip` and `profile.smu_mbox_base_idx`. |
-| `src/nmplugin/nvmtl_vk.c:2202-2207` | `NVMTL_PHOENIX_COLOR_GTT` checks `g_device_id != 0x1900` | Misses Phoenix1 `0x15bf` and Phoenix2 `0x15c8`. Replace with `profile.is_apu && profile.gfx_ip.major == 11`. |
+| `src/nmplugin/nvmtl_vk.c:2202-2207` | `NVMTL_PHOENIX_COLOR_GTT` accepts `0x1900` and `0x15bf` | Misses Phoenix2 `0x15c8`. Replace with `profile.is_apu && profile.gfx_ip.major == 11`. |
 | `src/kext/RDNA3Driver.cpp:30-31` & `src/kext/RDNA3UserClient.cpp:59` & `src/uapi/r3n_user_client.cpp:38` | Hardcodes `info.chip_id = 0x1900` instead of reporting live PCI device ID | Populate dynamically from matched PCI device ID. |
 | `src/smcphx/SMCPhxSensor.cpp:103,240-301` & `src/smcphx/phx_smc_math.h:40,91` | Hardcodes Family `0x19` (Zen 3/4) and SMN root complex PCI `0x1022:0x14e8` | Strix Point / Zen 5 uses Family `0x1A` and a different SMN root bridge PCI ID. Needs Zen 5 CPU/SMN table in Phase 3. |
-| `tools/phx_v2_startup.py:167-170,689` | `M2_TARGET_VENDOR = b"\x02\x10\x00\x00"`, `M2_TARGET_DEVICE = b"\x00\x19\x00\x00"` | Single-device `1002:1900` check breaks M2 takeover on `1002:15bf` / `1002:15c8` hosts. Parameterize via probe/profile table. |
+| `tools/phx_v2_startup.py:167-170,689` | `M2_TARGET_VENDOR = b"\x02\x10\x00\x00"`, `M2_TARGET_DEVICES` = `0x1900`, `0x15bf` | M2 takeover still refuses `1002:15c8` hosts. Parameterize via probe/profile table. |
 | `tools/mesa_phoenix_identity.py:44,69` | Injects `device_id = 0x1900` and Firebat/Hawk Point subsystem ID into Mesa | Must read live PCI/topology identity rather than hardcoding `0x1900`. |
 | `install/install.sh:59-60` | `grep -qE '"compatible" = <[^>]*"pci1002,(15bf|15c8|1900|1901)"'` | Should delegate hardware detection to `tools/nullarc_probe_hw.py --detect`. |
 

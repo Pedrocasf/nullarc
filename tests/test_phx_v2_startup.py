@@ -13,6 +13,7 @@ import io as stdio
 import json
 import os
 from pathlib import Path
+import plistlib
 import shutil
 import subprocess
 import sys
@@ -1532,6 +1533,33 @@ class InKernelCliTest(unittest.TestCase):
         self.assertFalse(self.captured["in_kernel_boot"])
         self.assertEqual(0, self.run_flag())
         self.assertFalse(self.captured["in_kernel_boot"])
+
+
+class M2TargetDeviceTests(unittest.TestCase):
+    """The M2 target is one supported 780M provider: Hawk Point 0x1900 or Phoenix1 0x15bf (Ryzen 7 8700G)."""
+
+    @staticmethod
+    def provider(device, entry_id=1):
+        return {"IOObjectClass": "IOPCIDevice", "IORegistryEntryID": entry_id,
+                "vendor-id": b"\x02\x10\x00\x00", "device-id": device.to_bytes(4, "little"),
+                "IORegistryEntryChildren": [
+                    {"IOObjectClass": "PhxBringup", "phx-build": 36, "phx-startup": 1},
+                    {"IOObjectClass": "PhxAMDFB", "IORegistryEntryID": entry_id + 1}]}
+
+    def parse(self, *providers):
+        return STARTUP.parse_m2_topology(plistlib.dumps(list(providers)))
+
+    def test_supported_devices_bind(self):
+        for device in (0x1900, 0x15BF):
+            with self.subTest(device=hex(device)):
+                result = self.parse(self.provider(device))
+                self.assertEqual((1, 1, 36), (result["provider_count"], result["target_count"], result["build"]))
+
+    def test_other_or_ambiguous_devices_do_not_bind(self):
+        self.assertEqual(0, self.parse(self.provider(0x164E))["provider_count"])
+        both = self.parse(self.provider(0x1900), self.provider(0x15BF, 10))
+        self.assertEqual(2, both["provider_count"])
+        self.assertIsNone(both["target_id"])
 
 
 if __name__ == "__main__":

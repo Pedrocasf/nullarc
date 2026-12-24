@@ -27,6 +27,7 @@
 #include "nvrm_vram_abi.h"
 #include "nvrm_gpuva_abi.h"
 #include "../PhxHardwarePolicy.hpp"
+#include "../../common/phx_vram_policy.h"
 #include "phx_panel_timing.h"
 #include "phx_dcn_zerocopy.h"
 #include "phxfb_10bit.h"
@@ -877,7 +878,7 @@ class PhxAMDFB : public IOFramebuffer {
         fCurBufReady = true;
         // Dedicated 128 KiB VRAM cursor backing inside BAR0 [0x0FC0000, 0x0FE0000), strictly
         // verified clear of every firmware/ring/TMR/VCN/scaled window.
-        if (fBase && fConsoleBarBytes >= phx::dcncur::kCursorVramOffset + phx::dcncur::kCursorTotalBytes &&
+        if (fBase && rasterApertureBytes() <= phx::dcncur::kCursorVramOffset && fConsoleBarBytes >= phx::dcncur::kCursorVramOffset + phx::dcncur::kCursorTotalBytes &&
             phx::hidpi::apertureClear(phx::dcncur::kCursorVramOffset, phx::dcncur::kCursorTotalBytes)) {
             if (IODeviceMemory *vm = IODeviceMemory::withRange(
                     fBase + static_cast<IOPhysicalAddress>(phx::dcncur::kCursorVramOffset),
@@ -4812,6 +4813,11 @@ bool PhxAMDFB::start(IOService *provider)
         v.v_rowBytes < v.v_width * 4 || v.v_width > 16384 || v.v_height > 16384) {
         PFBLOG("no usable boot console (base 0x%lx %lux%lu depth %lu row %lu): leaving the firmware framebuffer",
                v.v_baseAddr, v.v_width, v.v_height, v.v_depth, v.v_rowBytes);
+        return false;
+    }
+    if (!phx_vram_boot_console_fits(v.v_rowBytes, v.v_height)) {
+        PFBLOG("boot console %lux%lu row %lu overlaps the firmware rings: leaving the firmware framebuffer",
+               v.v_width, v.v_height, v.v_rowBytes);
         return false;
     }
     fWidth = (uint32_t)v.v_width; fHeight = (uint32_t)v.v_height; fRowBytes = (uint32_t)v.v_rowBytes;

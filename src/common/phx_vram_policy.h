@@ -56,6 +56,13 @@ extern "C" {
 #define PHX_VRAM_VCN_BAR0_BYTES    (58ull * PHX_VRAM_MIB)
 #define PHX_VRAM_TOP_RESERVE_BYTES (64ull * PHX_VRAM_MIB) /* Top-of-VRAM PSP/IP discovery reserve */
 
+/* The firmware (GOP) console sits at VRAM offset 0. Bring-up writes its PSP ring, SMU table and GART from
+ * PHX_VRAM_FW_RING_OFF up, so a console reaching that far would overwrite them (and be overwritten): 2560x1600x4
+ * fits, 3440x1440x4 and 3840x2160x4 do not. False for an empty or overflowing geometry. */
+static inline bool phx_vram_boot_console_fits(uint64_t row_bytes, uint64_t height) {
+    return row_bytes != 0u && height != 0u && row_bytes <= PHX_VRAM_FW_RING_OFF / height;
+}
+
 typedef enum phx_vram_status {
     PHX_VRAM_OK = 0,
     PHX_VRAM_ERR_INVALID_ARG = 1,

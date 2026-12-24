@@ -18,6 +18,7 @@
 #include <mach/mach_time.h>
 #include <sys/random.h>
 #include <IOKit/IODeviceMemory.h>
+#include <IOKit/IOPlatformExpert.h>
 #include <libkern/OSAtomic.h>
 #include <string.h>
 
@@ -148,6 +149,18 @@ void PhxBringup::publishAliasProps() {
     pubAliasMatched_ = matched; pubAliasSame_ = same; pubAliasTotal_ = total; pubAliasNonZero_ = nonZero;
 }
 
+// Whether the boot console is scanned out of this GPU. A physical address is decided by the BARs; once the platform
+// expert hands out a kernel mapping instead there is nothing to compare, and it is taken as ours (fail closed).
+static bool consoleOnThisGpu(IOPCIDevice *pci, uint64_t base) {
+    if (!base) return false;
+    if (base >= 0xFFFF800000000000ull) return true;
+    for (uint32_t i = 0; i < pci->getDeviceMemoryCount(); i++) {
+        IODeviceMemory *dm = pci->getDeviceMemoryWithIndex(i);
+        if (dm && base >= dm->getPhysicalAddress() && base - dm->getPhysicalAddress() < dm->getLength()) return true;
+    }
+    return false;
+}
+
 // ---- start -----------------------------------------------------------------------------------------------------
 bool PhxBringup::start(IOService *provider) {
     // First durable marker: every step below is a stage boundary, so the next boot's kernel log names the first
@@ -167,6 +180,23 @@ bool PhxBringup::start(IOService *provider) {
     if (!pci_) {
         IOLog("PhxBringup: v2 provider is not an IOPCIDevice\n");
         return false;
+    }
+    // The firmware console must end below the PSP ring. A desktop monitor lit at 3440x1440 or 4K does not, and
+    // bring-up would then share VRAM with live scan-out: refuse before anything is written.
+    {
+        PE_Video console;
+        bzero(&console, sizeof(console));
+        IOPlatformExpert *pe = getPlatform();
+        if (pe && pe->getConsoleInfo(&console) == kIOReturnSuccess && consoleOnThisGpu(pci_, console.v_baseAddr) &&
+            console.v_rowBytes && console.v_height &&
+            !phx_vram_boot_console_fits(console.v_rowBytes, console.v_height)) {
+            IOLog("PhxBringup: v2 refused: boot console %lux%lu row %lu overlaps the firmware rings at 0x%llx; "
+                  "set a lower OpenCore UEFI Output Resolution (2560x1600 or less)\n",
+                  console.v_width, console.v_height, console.v_rowBytes,
+                  static_cast<unsigned long long>(PHX_VRAM_FW_RING_OFF));
+            pci_ = nullptr;
+            return false;
+        }
     }
     pci_->retain();
 

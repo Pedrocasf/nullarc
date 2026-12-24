@@ -36,6 +36,7 @@ MAX_SUPPORTED_VRAM_BYTES = 1 << 48
 DEFAULT_INSTALL_ROOT = "/Users/Shared/phx-v2"
 DEFAULT_PHXBOOT_OFF = "/Users/Shared/gpu/phxboot-off"
 REQUIRED_KEXT_BUILD = 36
+FW_RING_OFFSET = 0x01100000  # PHX_VRAM_FW_RING_OFF
 
 # Mirrors src/common/phx_hw_profiles.c
 HW_PROFILES: Dict[int, Dict[str, Any]] = {
@@ -379,7 +380,9 @@ def lookup_hw_profile(vendor_id: int, device_id: int, rev_id: Optional[int] = No
                 p["num_rb_pipes"] = 2
             elif cu_count <= 8:
                 p["name"] = f"AMD Radeon 760M Graphics ({suffix})"
-        elif rev_id is not None and (rev_id & 0xFF) in (0x05, 0x06, 0xC2, 0xC3, 0xCA, 0xCB):
+        # Phoenix1 rev 0x06 is the 12-CU 780M of the Ryzen 7 8700G, not a 760M.
+        elif rev_id is not None and ((rev_id & 0xFF) in (0x05, 0xC2, 0xC3, 0xCA, 0xCB) or
+                                     (is_hawk and (rev_id & 0xFF) == 0x06)):
             p["cu_active_count"] = 8
             p["name"] = f"AMD Radeon 760M Graphics ({suffix})"
     elif device_id == 0x150E and cu_count is not None and cu_count > 0:
@@ -605,6 +608,22 @@ def compute_vram_plan(is_apu: bool, total_vram_bytes: int, bar0_bytes: Optional[
         "warnings": warnings,
         "regions": regions,
     }
+
+
+def boot_console_fits(width: int, height: int) -> bool:
+    """Mirrors phx_vram_boot_console_fits() for a tightly packed 32-bit console."""
+    return width > 0 and height > 0 and width * 4 * height <= FW_RING_OFFSET
+
+
+def bringup_blockers(is_apu: bool, bar0_bytes: Optional[int],
+                     console: Optional[Tuple[int, int]]) -> List[str]:
+    """Firmware settings the kexts refuse at start, which the VRAM planner alone does not report."""
+    blockers: List[str] = []
+    if is_apu and bar0_bytes is not None and bar0_bytes != LEGACY_BAR0_BYTES:
+        blockers.append("BAR0_NOT_256M_DISABLE_RESIZABLE_BAR")
+    if console is not None and not boot_console_fits(*console):
+        blockers.append("BOOT_CONSOLE_OVERLAPS_FIRMWARE_RINGS")
+    return blockers
 
 
 def match_machine_quirk(board_vendor: str = "", board_product: str = "",
@@ -916,6 +935,8 @@ def main(argv: Optional[List[str]] = None) -> int:
                         help="Total VRAM / BIOS UMA carveout size in MiB (default: 4096).")
     parser.add_argument("--bar0-mib", type=int, default=None,
                         help="Optional PCIe BAR0 aperture size in MiB (default: auto).")
+    parser.add_argument("--console", type=str, default=None,
+                        help="Optional firmware console resolution WxH for --simulate (e.g. 2560x1440).")
     parser.add_argument("--ram-gib", type=int, default=32,
                         help="Total system RAM in GiB (default: 32).")
     parser.add_argument("--board-vendor", type=str, default="",
@@ -956,6 +977,14 @@ def main(argv: Optional[List[str]] = None) -> int:
         except ValueError:
             parser.error("--edid-mm must be formatted as WxH (e.g. 344x215)")
 
+        console: Optional[Tuple[int, int]] = None
+        if args.console is not None:
+            try:
+                cw_str, ch_str = args.console.lower().split("x", 1)
+                console = (int(cw_str), int(ch_str))
+            except ValueError:
+                parser.error("--console must be formatted as WxH (e.g. 2560x1440)")
+
         profile = lookup_hw_profile(args.vendor_id, args.pci_id,
                                     rev_id=args.rev_id, cu_count=args.cu_count)
         if profile is None:
@@ -990,9 +1019,10 @@ def main(argv: Optional[List[str]] = None) -> int:
             "hw_profile": profile,
             "vram_policy": vram_plan,
             "machine_quirk": quirk,
+            "bringup_blockers": bringup_blockers(profile["is_apu"], bar0_bytes, console),
         }
         print(json.dumps(out, indent=2))
-        return 0 if vram_plan["status"] == "OK" else 1
+        return 0 if vram_plan["status"] == "OK" and not out["bringup_blockers"] else 1
 
     # --emit-startup-config
     if args.boot_args is not None:

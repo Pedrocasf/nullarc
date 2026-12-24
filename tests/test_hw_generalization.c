@@ -57,6 +57,15 @@ static int test_hw_profiles_catalog(void) {
     CHECK(p.cu_active_count == 8u);
     CHECK(strstr(p.name, "760M") != NULL);
 
+    /* Ryzen 7 8700G: Phoenix1 rev 0x06 is a 12-CU 780M; Hawk Point rev 0x06 keeps its old meaning */
+    CHECK(phx_hw_profile_lookup(PHX_PCI_VENDOR_AMD, PHX_PCI_DEV_PHOENIX1, 0x06u,
+                                PHX_CU_COUNT_UNKNOWN, &p));
+    CHECK(p.cu_active_count == 12u);
+    CHECK(strstr(p.name, "780M") != NULL);
+    CHECK(phx_hw_profile_lookup(PHX_PCI_VENDOR_AMD, PHX_PCI_DEV_HAWK_POINT, 0x06u,
+                                PHX_CU_COUNT_UNKNOWN, &p));
+    CHECK(p.cu_active_count == 8u);
+
     /* 3. Hawk Point (0x1900) */
     CHECK(phx_hw_profile_lookup(PHX_PCI_VENDOR_AMD, PHX_PCI_DEV_HAWK_POINT, 0xccu,
                                 PHX_CU_COUNT_UNKNOWN, &p));
@@ -345,6 +354,19 @@ static int test_vram_policy_dgpu_and_guards(void) {
     return 0;
 }
 
+static int test_boot_console_fits(void) {
+    CHECK(phx_vram_boot_console_fits(1920u * 4u, 1080u));
+    CHECK(phx_vram_boot_console_fits(2560u * 4u, 1440u));
+    CHECK(phx_vram_boot_console_fits(2560u * 4u, 1600u)); /* the verified laptop panel */
+    CHECK(!phx_vram_boot_console_fits(3440u * 4u, 1440u));
+    CHECK(!phx_vram_boot_console_fits(3840u * 4u, 2160u));
+    CHECK(phx_vram_boot_console_fits(PHX_VRAM_FW_RING_OFF, 1u));
+    CHECK(!phx_vram_boot_console_fits(PHX_VRAM_FW_RING_OFF + 1u, 1u));
+    CHECK(!phx_vram_boot_console_fits(UINT64_MAX, 2u));
+    CHECK(!phx_vram_boot_console_fits(0u, 1080u) && !phx_vram_boot_console_fits(7680u, 0u));
+    return 0;
+}
+
 static int test_machine_quirks_isolation(void) {
     CHECK(phx_machine_quirk_count() >= 1u);
 
@@ -429,6 +451,7 @@ int main(void) {
     if (test_ip_discovery_override() != 0) return 1;
     if (test_vram_policy_apu_matrix() != 0) return 1;
     if (test_vram_policy_dgpu_and_guards() != 0) return 1;
+    if (test_boot_console_fits() != 0) return 1;
     if (test_machine_quirks_isolation() != 0) return 1;
 
     printf("test_hw_generalization: PASS (%u checks)\n", g_checks);
