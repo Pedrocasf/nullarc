@@ -20,8 +20,10 @@ jobs:
     runs-on: macos-15-intel
     timeout-minutes: 90
     steps:
-    - name: Checkout repository
+    - name: Checkout repository with the history that pinned-source tests read
       uses: actions/checkout@v4
+      with:
+        fetch-depth: 0
 
     - name: Install pinned Vulkan headers
       shell: bash
