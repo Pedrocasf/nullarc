@@ -19,7 +19,9 @@ PATCH = ROOT / "tools/build34_refresh_surface_publish.patch"
 BASELINES = {
     # Re-pinned for Wave 14D (Item 257): one lease-clear line in nvmtlFinishExecution; the refresh patch
     # context (schedule-after-surface-writes) is unchanged.
-    Path("src/nmplugin/NVMTLEventSync.m"): "7688a64d8774a22ab18c2860d765bab4e95363121a2ec64b36540f9a99b1149e",
+    # Re-pinned for Wave 16 (Item 266, 626dfa2): G2 depth/stencil and color planes join the native/RADV
+    # coherency hooks; the refresh patch context (schedule-after-surface-writes) is unchanged.
+    Path("src/nmplugin/NVMTLEventSync.m"): "8ab16ab4d66f77d6a3ccf4fdbab8a77163a5fcb8b88ef3500893ba9a48b48a8f",
     # Re-pinned for Wave 9A (W9-WS): descriptor-variant aliases report their own ropt/fbo/usage/drawable
     # (_ownDesc) and the retired-backing carrier is released for views as well as roots. The refresh patch
     # context (host-backed surface-out) is unchanged.

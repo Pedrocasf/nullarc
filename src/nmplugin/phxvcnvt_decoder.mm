@@ -49,6 +49,11 @@
 #include "vcn/phx_vcn_vt_backend.h"
 #include "vcn/phx_vt_routing.h"
 
+// CoreVideo in macOS 15 exports this function but its SDK headers do not declare it; the macOS 26
+// SDK does. Repeating the declaration is harmless there.
+extern "C" Boolean CVPixelBufferIsCompatibleWithAttributes(CVPixelBufferRef pixelBuffer,
+                                                           CFDictionaryRef attributes);
+
 using phx_vcn::VcnTransport;
 namespace vt = phx_vcn::vt;
 
