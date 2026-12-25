@@ -10,7 +10,9 @@ FRAMEBUFFER = 'src/phxaccel/accel/phxfb.cpp'
 # every anchor this stage inserts at is unchanged.
 # Items 137 and 147 then added machine quirks, the panel-size fallback and the Gamma-2.2 backlight curve; the
 # scanout, power and lifetime anchors are again unchanged.
-FRAMEBUFFER_SHA256 = '174b5715b035880f06a5a9380d08f03d360f8ae31bc1e119061dab03e097de44'
+# The 8700G port then added the boot-console overlap refusal in start() and the hardware-cursor aperture check;
+# every anchor is unchanged.
+FRAMEBUFFER_SHA256 = '06601c079ba562e6cd143041b6004b27699c6900db1e800a5826c5d6038fc11f'
 FIELDS = '''    IOLock *fDcnFirmwareLock = nullptr;
     bool fDcnFirmwareReady = false, fDcnFirmwarePower = false, fDcnFirmwareClosed = false;
 
