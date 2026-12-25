@@ -1744,7 +1744,7 @@ $(TEST_BIN_DIR)/test_build34_uma_boot_map: tests/test_build34_uma_boot_map.c too
 	$(CC) -std=c11 -O2 -g -Wall -Wextra -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
 		-Itools tests/test_build34_uma_boot_map.c tools/build34_uma_boot_map.c -o $@
 
-# Actual integrated compute submit, with CPU fakes and no device frameworks.
+# Hardware-tested compute submit checkpoint, with CPU fakes and no device frameworks.
 .PHONY: test-upstream34-submit-memsync
 test-upstream34-submit-memsync:
 	python3 -B -m unittest discover -s tests -p test_upstream34_submit_memsync.py -v

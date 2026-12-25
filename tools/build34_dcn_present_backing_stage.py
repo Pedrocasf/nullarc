@@ -10,7 +10,9 @@ ACCEL = "src/phxaccel/accel/nvrm-accel.cpp"
 # build34 descriptor.
 # Item #47 introduced phx::fb10::CopyMode in the same performTransaction body; the copy/flip
 # anchors this stage observes are unchanged.
-ACCEL_SHA256 = "264d59a190b6776342c9f0ee77faf7b070d7e06715c166554b1139d84c07b026"
+# Items 147 and 251 added GPU sensor and Activity Monitor telemetry (statistics keys, a read-only iogpu sysctl);
+# the present path and every anchor below are unchanged, only the digest moved.
+ACCEL_SHA256 = "44c3e6226624464a09322414d91fc8dadacfc1e3f0dc791f226eb36d9c0976d6"
 
 
 def stage(accelerator):
