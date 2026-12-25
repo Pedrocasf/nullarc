@@ -8,7 +8,9 @@ from build34_exact_submit import once
 FRAMEBUFFER = 'src/phxaccel/accel/phxfb.cpp'
 # The framebuffer gained zero-copy, Presented, scaled-handoff and HOME-evidence code after this stage was pinned;
 # every anchor this stage inserts at is unchanged.
-FRAMEBUFFER_SHA256 = 'bdd33c023a3a4d81cb2356a80795f225cecf70763414ff663122d886c0fff83f'
+# Items 137 and 147 then added machine quirks, the panel-size fallback and the Gamma-2.2 backlight curve; the
+# scanout, power and lifetime anchors are again unchanged.
+FRAMEBUFFER_SHA256 = '174b5715b035880f06a5a9380d08f03d360f8ae31bc1e119061dab03e097de44'
 FIELDS = '''    IOLock *fDcnFirmwareLock = nullptr;
     bool fDcnFirmwareReady = false, fDcnFirmwarePower = false, fDcnFirmwareClosed = false;
 

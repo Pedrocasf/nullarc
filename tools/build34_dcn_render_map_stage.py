@@ -19,7 +19,9 @@ ABI = "src/phxbringup/PhxNativeABI.h"
 # additive op/limit #defines; ABI 1.12 structures and every existing selector are unchanged.
 # Item 265 added the additive PHXN_INFO_DEVICE_LOST flag bit (phxn_info.flags bit 3); ABI 1.12 structures, sizes
 # and every existing selector are unchanged, so the pin moves once more.
-ABI_SHA256 = "4fadd57b58956db8bc5ed308c59afe969f89aa3a9df026d75f1ae5b858fbb650"
+# Item 268 added selector 114 op 1 (read-only log-ring readout), struct phxn_log_entry and its inline cap; op 0,
+# every existing selector and every ABI 1.12 structure are unchanged, so the pin moves once more.
+ABI_SHA256 = "c594a9aa26e1dec729f3c7c67ce92d7c9ac8c08474f6b675747926c93630e11b"
 
 
 def stage(driver, abi):
