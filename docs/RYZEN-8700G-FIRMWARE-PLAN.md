@@ -130,4 +130,4 @@ memory and is lost at power-off. A hard power-off can still damage files that ar
 
 ## Done when
 
-B8 passes on two separate cold starts. It has. Next: plan display takeover.
+B8 passes on two separate cold starts. It has. Next: [Metal, then display takeover](RYZEN-8700G-DISPLAY-PLAN.md).

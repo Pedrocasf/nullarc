@@ -47,16 +47,16 @@ python3 tools/nullarc_probe_hw.py --simulate --pci-id 0x15bf --rev-id 0x06 \
 
 ## Test order
 
-Go in this order, with a bootable recovery EFI at hand and owner approval for each step. Only step 1 and the SMU part
-of step 2 have been seen on an 8700G (two short boots, macOS 26.6.2: 2 GiB UMA at `0x7f0000000`, 4 GiB at
-`0x770000000`).
+Go in this order, with a bootable recovery EFI at hand and owner approval for each step. Only steps 1
+to 3 have been seen on an 8700G (macOS 26.6.2: 2 GiB UMA at `0x7f0000000`, 4 GiB at `0x770000000`).
 
 1. `PhxBringup` attaches; `phx-fb-mc-base` is `0x8000000000` and the BAR0 length is 256 MiB.
 2. PSP and MES start, and the SMU answers ([plan](RYZEN-8700G-FIRMWARE-PLAN.md)). The SMU's driver interface version
    must be 8; other AGESA firmware may differ and is refused.
 3. The monitor is driven by OTG0/HUBP0. The driver assumes this, and an external output may be lit on another pipe.
-   Keep `debug.phxfb_zerocopy=0` and `debug.phxfb_hwcursor=0` until this is confirmed.
-4. `PhxAMDFB` takes over. It still describes the display as built-in, and there is no hotplug or mode switching, so leave
+   Where it is, keep `debug.phxfb_zerocopy=0` and `debug.phxfb_hwcursor=0`.
+4. RADV reports `1002:15bf` and Metal creates a device, with Apple's framebuffer still driving the screen.
+5. `PhxAMDFB` takes over ([plan](RYZEN-8700G-DISPLAY-PLAN.md)). It needs step 4: without the accelerator the panel is
+   expected to be black. It still describes the display as built-in, and there is no hotplug or mode switching, so leave
    the monitor connected and powered.
-5. RADV reports `1002:15bf` and Metal creates a device.
 6. VCN decode, GFXOFF and sleep, each on its own.
