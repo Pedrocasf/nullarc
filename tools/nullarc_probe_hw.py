@@ -497,7 +497,7 @@ def compute_vram_plan(is_apu: bool, total_vram_bytes: int, bar0_bytes: Optional[
         "fw_rings": _reg(0x01100000, 0x00200000),
         "gart_boot": _reg(0x02400000, 0x00200000),
         "fw_staging": _reg(0x04000000, 0x01000000),
-        "psp_tmr": _reg(0x08000000, 0x04000000),
+        "psp_tmr": _reg(0x06A00000, 0x05A00000),
         "vcn_windows": _reg(0x0C400000, 0x00200000),
     }
 
@@ -521,7 +521,7 @@ def compute_vram_plan(is_apu: bool, total_vram_bytes: int, bar0_bytes: Optional[
             high_uma = True
             vcn_gpuvm_pref = True
             warnings.extend(["TIGHT_BUDGET", "VCN_GPUVM_PREFERRED"])
-            regions["scaled_fb"] = _reg(0x05000000, 0x03000000)
+            regions["scaled_fb"] = _reg(0x05000000, 0x01A00000)
             regions["vcn_arena"] = _reg(0x0C600000, 58 * MIB)
             vcn_mode = "BAR0_58M_FALLBACK"
             top_off = total_vram_bytes - 64 * MIB
@@ -549,7 +549,7 @@ def compute_vram_plan(is_apu: bool, total_vram_bytes: int, bar0_bytes: Optional[
                 vcn_sz = 128 * MIB
                 vcn_mode = "UMA_128M"
             high_uma = True
-            regions["scaled_fb"] = _reg(0x05000000, 0x03000000)
+            regions["scaled_fb"] = _reg(0x05000000, 0x01A00000)
             top_off = total_vram_bytes - 64 * MIB
             regions["top_reserve"] = _reg(top_off, 64 * MIB)
             regions["pilot_window"] = _reg(LEGACY_BAR0_BYTES, 64 * MIB)
@@ -585,7 +585,7 @@ def compute_vram_plan(is_apu: bool, total_vram_bytes: int, bar0_bytes: Optional[
     is_full_rebar = bar0_bytes >= total_vram_bytes
     if not is_full_rebar:
         warnings.append("PARTIAL_REBAR")
-    regions["scaled_fb"] = _reg(0x05000000, 0x03000000)
+    regions["scaled_fb"] = _reg(0x05000000, 0x01A00000)
     top_off = total_vram_bytes - 64 * MIB
     regions["top_reserve"] = _reg(top_off, 64 * MIB)
     regions["vcn_arena"] = _reg(LEGACY_BAR0_BYTES, 128 * MIB)

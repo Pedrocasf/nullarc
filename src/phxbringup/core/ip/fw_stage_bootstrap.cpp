@@ -54,12 +54,19 @@ bool FwStageBootstrap::geometryValid(const FwStageGeometry &g) {
         g.fbBytes > limit - g.fbPhys)
         return false;
     if (g.apertureBytes != 0x10000000ull || g.apertureBytes > g.fbBytes) return false;
-    if (kFwTmrOffset + kFwTmrBytes > g.apertureBytes) return false;
+    if (kFwTmrEnd > g.apertureBytes) return false;
     if (kFwBufOffset + kFwBufSize > g.apertureBytes) return false;
     if (g.tocMc != g.mcBase + kFwTocOffset) return false;
     if (g.tmrMc != g.mcBase + kFwTmrOffset) return false;
     if (g.tmrPa != g.fbPhys + kFwTmrOffset) return false;
     return true;
+}
+
+uint64_t FwStageBootstrap::tmrOffset(uint32_t bytes) {
+    if (!bytes || (bytes & 0xfffu) || bytes > kFwTmrEnd - kFwTmrLowest) return 0;
+    if (bytes <= kFwTmrEnd - kFwTmrOffset) return kFwTmrOffset;
+    const uint64_t offset = (kFwTmrEnd - bytes) & ~(kFwTmrAlign - 1u);
+    return offset >= kFwTmrLowest ? offset : 0;
 }
 
 void FwStageBootstrap::reset() {
@@ -141,8 +148,12 @@ Status FwStageBootstrap::prelude() {
     lastStep_ = StepPrelude;
     Status r = io_->pspDestroy();
     if (r == Status::Ok) r = io_->pspCreate(kFwRingSize);
-    if (r == Status::Ok) r = io_->pspLoadToc(geom_.tocMc, kFwTocBytes);
-    if (r == Status::Ok) r = io_->pspSetupTmr(geom_.tmrMc, kFwTmrBytes, geom_.tmrPa);
+    uint32_t tmrBytes = 0;
+    if (r == Status::Ok) r = io_->pspLoadToc(geom_.tocMc, kFwTocBytes, &tmrBytes);
+    if (r == Status::Ok) {
+        const uint64_t offset = tmrOffset(tmrBytes);
+        r = offset ? io_->pspSetupTmr(geom_.mcBase + offset, tmrBytes, geom_.fbPhys + offset) : Status::Unsupported;
+    }
     if (r != Status::Ok) return fail(r, StepPrelude);
     phase_ = FwStagePhase::TmrReady;
     return Status::Ok;

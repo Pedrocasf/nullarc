@@ -43,10 +43,10 @@ extern "C" {
 #define PHX_VRAM_GART_BOOT_BYTES   (0x00200000ull) /* 2 MiB reserved (0x2400000..0x2600000) */
 #define PHX_VRAM_FW_BUF_OFF        (0x04000000ull) /* 16 MiB firmware staging buffer */
 #define PHX_VRAM_FW_BUF_BYTES      (0x01000000ull)
-#define PHX_VRAM_SCALED_FB_OFF     (0x05000000ull) /* 48 MiB scaled HiDPI scanout window */
-#define PHX_VRAM_SCALED_FB_BYTES   (0x03000000ull)
-#define PHX_VRAM_POLICY_TMR_OFF    (0x08000000ull) /* 64 MiB PSP TMR */
-#define PHX_VRAM_TMR_BYTES         (0x04000000ull)
+#define PHX_VRAM_SCALED_FB_OFF     (0x05000000ull) /* 26 MiB scaled HiDPI scanout window */
+#define PHX_VRAM_SCALED_FB_BYTES   (0x01A00000ull)
+#define PHX_VRAM_POLICY_TMR_OFF    (0x06A00000ull) /* window the PSP TMR (64..90 MiB) is placed in */
+#define PHX_VRAM_TMR_BYTES         (0x05A00000ull)
 #ifndef PHX_VRAM_TMR_OFF
 #define PHX_VRAM_TMR_OFF           PHX_VRAM_POLICY_TMR_OFF
 #endif

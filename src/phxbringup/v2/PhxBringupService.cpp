@@ -984,6 +984,8 @@ IOReturn PhxBringup::pspRing(uint32_t op, uint64_t carveOffset, uint64_t out[4])
     return r;
 }
 
+static constexpr uint32_t kPspCmdLoadToc = 0x20u;   // psp_gfx_if.h GFX_CMD_ID_LOAD_TOC
+
 IOReturn PhxBringup::pspRunCmd(uint32_t cmdId, const uint32_t *unionWords, uint32_t nWords, uint64_t out[4]) {
     volatile uint8_t *base = aperture_.fb;
     volatile uint32_t *cmd = reinterpret_cast<volatile uint32_t *>(base + cmdOff_);
@@ -1033,6 +1035,8 @@ IOReturn PhxBringup::pspRunCmd(uint32_t cmdId, const uint32_t *unionWords, uint3
     out[1] = us;
     out[2] = cmd[(PHX_PSP_GFX_RESP_OFFSET + 8) / 4];
     out[3] = cmd[(PHX_PSP_GFX_RESP_OFFSET + 12) / 4];
+    if (cmdId == kPspCmdLoadToc)
+        tocTmrBytes_ = out[0] == 0 ? cmd[(PHX_PSP_GFX_RESP_OFFSET + 16) / 4] : 0;
     return kIOReturnSuccess;
 }
 
@@ -1413,9 +1417,10 @@ static phx::Status fwIorStatus(IOReturn r) {
     return phx::Status::Faulted;
 }
 
-static phx::Status fwPspResp(IOReturn r, uint64_t out0) {
+static phx::Status fwPspResp(uint32_t cmd, IOReturn r, uint64_t out0) {
     if (r != kIOReturnSuccess) return fwIorStatus(r);
     if (out0 == 0) return phx::Status::Ok;
+    IOLog("PhxBringup: PSP command 0x%x refused, status 0x%08x\n", cmd, static_cast<uint32_t>(out0));
     return out0 == 0xFFFFFFFFu ? phx::Status::Timeout : phx::Status::Faulted;
 }
 
@@ -1452,24 +1457,25 @@ phx::Status PhxBringup::FwStageHw::pspCreate(uint32_t ringSize) {
     return fwIorStatus(d->pspRing(1u, ringSize, out));
 }
 
-phx::Status PhxBringup::FwStageHw::pspLoadToc(uint64_t tocMc, uint32_t size) {
-    if (!d || tocMc != d->fbMcBase_ + phx::ip::kFwTocOffset || size != phx::ip::kFwTocBytes)
+phx::Status PhxBringup::FwStageHw::pspLoadToc(uint64_t tocMc, uint32_t size, uint32_t *tmrBytes) {
+    if (!d || !tmrBytes || tocMc != d->fbMcBase_ + phx::ip::kFwTocOffset || size != phx::ip::kFwTocBytes)
         return phx::Status::BadArgument;
     const uint32_t w[6] = {static_cast<uint32_t>(tocMc), static_cast<uint32_t>(tocMc >> 32), size, 0u, 0u, 0u};
     uint64_t out[4] = {0, 0, 0, 0};
     const IOReturn r = d->pspRaw(0x20u, w, out);
-    return fwPspResp(r, out[0]);
+    *tmrBytes = d->tocTmrBytes_;
+    return fwPspResp(kPspCmdLoadToc, r, out[0]);
 }
 
 phx::Status PhxBringup::FwStageHw::pspSetupTmr(uint64_t tmrMc, uint32_t size, uint64_t tmrPa) {
-    if (!d || tmrMc != d->fbMcBase_ + phx::ip::kFwTmrOffset || tmrPa != d->fbPhys_ + phx::ip::kFwTmrOffset ||
-        size != static_cast<uint32_t>(phx::ip::kFwTmrBytes))
-        return phx::Status::BadArgument;
+    const uint64_t off = phx::ip::FwStageBootstrap::tmrOffset(size);
+    if (!d || !off || tmrMc != d->fbMcBase_ + off || tmrPa != d->fbPhys_ + off) return phx::Status::BadArgument;
+    IOLog("PhxBringup: PSP TMR 0x%x bytes at VRAM offset 0x%llx\n", size, static_cast<unsigned long long>(off));
     const uint32_t w[6] = {static_cast<uint32_t>(tmrMc), static_cast<uint32_t>(tmrMc >> 32), size, 0x2u,
                            static_cast<uint32_t>(tmrPa), static_cast<uint32_t>(tmrPa >> 32)};
     uint64_t out[4] = {0, 0, 0, 0};
     const IOReturn r = d->pspRaw(0x5u, w, out);
-    return fwPspResp(r, out[0]);
+    return fwPspResp(PHX_PSP_GFX_CMD_SETUP_TMR, r, out[0]);
 }
 
 phx::Status PhxBringup::FwStageHw::pspLoadIpFw(uint32_t fwType, uint64_t mcAddr, uint32_t size) {
@@ -1480,13 +1486,13 @@ phx::Status PhxBringup::FwStageHw::pspLoadIpFw(uint32_t fwType, uint64_t mcAddr,
     if (off > phx::ip::kFwBufSize || size > phx::ip::kFwBufSize - off) return phx::Status::BadArgument;
     uint64_t out[4] = {0, 0, 0, 0};
     const IOReturn r = d->loadIpFw(fwType, static_cast<uint32_t>(off), size, out);
-    return fwPspResp(r, out[0]);
+    return fwPspResp(PHX_PSP_GFX_CMD_LOAD_IP_FW, r, out[0]);
 }
 
 phx::Status PhxBringup::FwStageHw::pspAutoloadRlc() {
     uint64_t out[4] = {0, 0, 0, 0};
     const IOReturn r = d->pspCtl(2u, 0u, out);
-    return fwPspResp(r, out[0]);
+    return fwPspResp(PHX_PSP_GFX_CMD_AUTOLOAD_RLC, r, out[0]);
 }
 
 phx::Status PhxBringup::FwStageHw::smuSend(uint32_t msg, uint32_t param) {

@@ -38,6 +38,7 @@ struct FakeIo final : public phx::ip::FwStageIo {
     std::vector<Call> calls;
     int failOnCall = -1;             // 1-based call number that fails; -1 never fails
     Status failStatus = Status::Faulted;
+    uint32_t tmrBytes = 0x4000000u;  // what the PSP asks for in its LOAD_TOC reply
 
     Status enter(CallKind kind, uint64_t a = 0, uint64_t b = 0, uint64_t c = 0,
                  uint32_t len = 0, const void *data = nullptr) {
@@ -58,7 +59,10 @@ struct FakeIo final : public phx::ip::FwStageIo {
     }
     Status pspDestroy() override { return enter(CallDestroy); }
     Status pspCreate(uint32_t ringSize) override { return enter(CallCreate, ringSize); }
-    Status pspLoadToc(uint64_t tocMc, uint32_t size) override { return enter(CallLoadToc, tocMc, size); }
+    Status pspLoadToc(uint64_t tocMc, uint32_t size, uint32_t *tmr) override {
+        *tmr = tmrBytes;
+        return enter(CallLoadToc, tocMc, size);
+    }
     Status pspSetupTmr(uint64_t tmrMc, uint32_t size, uint64_t tmrPa) override {
         return enter(CallSetupTmr, tmrMc, size, tmrPa);
     }
@@ -307,6 +311,46 @@ void testPreludeAndStageOrder() {
     CHECK_EQ(io.calls.size(), beforeLoad + 1u);
 }
 
+// The TMR takes the size the PSP reports and never touches a neighbour.
+void testTmrFollowsThePsp() {
+    using Boot = phx::ip::FwStageBootstrap;
+    CHECK_EQ(Boot::tmrOffset(0x4000000u), 0x8000000ull);        // laptops: unchanged
+    CHECK_EQ(Boot::tmrOffset(0x4400000u), 0x8000000ull);        // still ends at the VCN windows
+    CHECK_EQ(Boot::tmrOffset(0x4401000u), 0x7E00000ull);
+    CHECK_EQ(Boot::tmrOffset(0x4A00000u), 0x7A00000ull);        // Ryzen 7 8700G
+    CHECK_EQ(Boot::tmrOffset(0x5A00000u), 0x6A00000ull);
+    for (uint32_t bad : {0u, 0xfffu, 0x4A00001u, 0x5A01000u, 0x8000000u, 0xFFFFF000u, 0xFFFFFFFFu})
+        CHECK_EQ(Boot::tmrOffset(bad), 0ull);
+    for (uint32_t bytes = 0x1000u; bytes <= 0x5A00000u; bytes += 0x1000u) {
+        const uint64_t off = Boot::tmrOffset(bytes);
+        CHECK(off >= 0x5000000ull + 25600000ull && off % 0x200000ull == 0 && off + bytes <= 0xC400000ull);
+    }
+
+    std::vector<uint8_t> toc;
+    fillPattern(toc, 5u);
+    FakeIo io;
+    io.tmrBytes = 0x4A00000u;
+    Boot m;
+    CHECK(m.init(&io, liveGeometry()) == Status::Ok);
+    CHECK(stageBytes(io, m, 0, toc) == Status::Ok);
+    CHECK(m.prelude() == Status::Ok);
+    CHECK_EQ(io.calls.back().kind, CallSetupTmr);
+    CHECK_EQ(io.calls.back().a, 0x8007A00000ull);
+    CHECK_EQ(io.calls.back().b, 0x4A00000u);
+    CHECK_EQ(io.calls.back().c, 0x787A00000ull);
+
+    for (uint32_t bad : {0u, 0x5A01000u, 0xFFFFFFFFu}) {
+        FakeIo refused;
+        refused.tmrBytes = bad;
+        Boot n;
+        CHECK(n.init(&refused, liveGeometry()) == Status::Ok);
+        CHECK(stageBytes(refused, n, 0, toc) == Status::Ok);
+        CHECK(n.prelude() == Status::Unsupported);
+        CHECK_EQ(refused.count(CallSetupTmr), 0u);
+        CHECK(n.latched());
+    }
+}
+
 void testFullSequenceParity() {
     FakeIo io;
     phx::ip::FwStageBootstrap m;
@@ -532,6 +576,7 @@ int main() {
     testGeometryAndInit();
     testTableAndEntryBounds();
     testPreludeAndStageOrder();
+    testTmrFollowsThePsp();
     testFullSequenceParity();
     testFailLatchAtEachStep();
     std::printf("test_fw_stage_bootstrap: OK\n");

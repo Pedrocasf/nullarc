@@ -1,7 +1,12 @@
 # Ryzen 7 8700G: starting the GPU firmware
 
-**Status: B1 and B2 passed on an 8700G** (4 GiB UMA). B3 onwards has not run. Each step marked **Approve** needs the
-owner's yes at the time.
+**Status: B1 and B2 passed on an 8700G** (4 GiB UMA). **B3 was refused cleanly**, and its cause is fixed in source but not
+yet tried on the machine. B4 onwards has not run. Each step marked **Approve** needs the owner's yes at the time.
+
+B3 result: the PSP accepted the TOC and answered that it needs a **74 MiB** TMR (`0x4A00000`). The driver asked for the
+laptops' 64 MiB, and SETUP_TMR returned `0xffff0006` (bad parameters). macOS stayed up. The driver now asks for the size
+the PSP reports. 64 MiB stays at `0x8000000`; 74 MiB goes to `0x7A00000`, so it ends where the VCN windows start.
+`bringup5.sh` still asks for 64 MiB and cannot work on this chip.
 It covers step 2 of [RYZEN-8700G.md](RYZEN-8700G.md): PSP and MES. Display takeover, Metal and video come later.
 
 ## Starting point
@@ -14,8 +19,8 @@ not installed, and stay that way for this stage.
 
 Use `tools/phxctl/phx_boot_bringup.c`. It asks the driver to run a fixed sequence: there is no address, register or
 payload to get wrong, and the driver refuses a second attempt in the same boot. Do **not** use `bringup5.sh`, `full.sh` or
-`mesboot`: they do the same job through raw register writes and arm a timed reboot. The driver on the stick already has
-both selectors (129 and 128), so neither the kext, OpenCore nor `boot-args` changes. Keep `phxdebug=1`.
+`mesboot`: they do the same job through raw register writes and arm a timed reboot. The stick needs a
+`PhxBringup` with the TMR fix (still build 36); OpenCore and `boot-args` do not change. Keep `phxdebug=1`.
 
 ## Firmware files
 
@@ -61,7 +66,7 @@ every `stage-fw` `--fw-dir DIR`.
 |---|---|---|---|
 | B1 | `layout`, `fw-status`, `status` | Nothing written | `geometry_valid=1`, `fb_phys=0x770000000`, `hello_build=36`, `phase=0(idle)`, `state=0(never)` |
 | B2 | `stage-fw --stop-after toc` | Copies 2304 bytes into unused graphics memory | `toc_staged=2304`, `last_error=0` |
-| B3 **Approve** | `stage-fw --resume --stop-after prelude` | Restarts the PSP's command ring and reserves 64 MiB for it | `phase=2(tmr_ready)`, screen normal |
+| B3 **Approve** | `stage-fw --resume --stop-after prelude` | Restarts the PSP's command ring and reserves the memory it asks for (74 MiB) | `phase=2(tmr_ready)`, screen normal; `dmesg` shows `PSP TMR 0x4a00000 bytes at VRAM offset 0x7a00000` |
 | B4 **Approve** | `stage-fw --resume --stop-after entries` | PSP verifies and loads the 17 firmware parts | `loaded_mask=0x1ffff`, `last_error=0` |
 | B5 **Approve** | `stage-fw --resume` | Starts the RLC and powers the graphics engine | `phase=3(done)`, `stage-fw: ok`, screen normal |
 | B6 | wait 10 minutes | Nothing | Temperature and power steady, no errors |
@@ -78,6 +83,8 @@ The boot console was seen at the start of graphics memory, about 4 MiB long. The
 - **No sleep** once B3 has run: waking the GPU after this is untested. End each session with a full shutdown.
 
 ## Stop and recover
+
+A refused PSP command is logged as `PSP command 0x.. refused, status 0x..` (`sudo dmesg`).
 
 Stop at the first unexpected value, screen fault or error. Do not retry in the same boot: the driver latches a failure
 and refuses.

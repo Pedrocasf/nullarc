@@ -132,7 +132,7 @@ struct Hw : FwStageIo {
     Status writeFwBuf(uint32_t o, const void *d, uint32_t n) override { return hit("write", o, d ? fnv(d, n) : 0); }
     Status pspDestroy() override { return hit("destroy"); }
     Status pspCreate(uint32_t n) override { return hit("create", n); }
-    Status pspLoadToc(uint64_t mc, uint32_t n) override { return hit("toc", mc, n); }
+    Status pspLoadToc(uint64_t mc, uint32_t n, uint32_t *tmr) override { *tmr = 0x4A00000; return hit("toc", mc, n); }
     Status pspSetupTmr(uint64_t mc, uint32_t, uint64_t pa) override { return hit("tmr", mc, pa); }
     Status pspLoadIpFw(uint32_t t, uint64_t mc, uint32_t) override { return hit("load", t, mc); }
     Status pspAutoloadRlc() override { return hit("rlc"); }

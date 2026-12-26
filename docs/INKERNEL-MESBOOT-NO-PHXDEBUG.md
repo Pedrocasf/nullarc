@@ -65,7 +65,8 @@ for `STAGE_CHUNK` (1..4096 bytes); structure output must be 0.
     or slot 1..17 (entry `slot-1`) while `TmrReady`; `relOffset` must equal the slot's staged byte count, chunk
     <= 4096 bytes, and fit inside the fixed slot size.
   * `2 PRELUDE`: requires slot 0 fully staged; runs `pspDestroy -> pspCreate(0x1100000) -> pspLoadToc(tocMc, 0x900)
-    -> pspSetupTmr(tmrMc, 0x4000000, tmrPa)`, then `TmrReady`.
+    -> pspSetupTmr(tmrMc, size, tmrPa)`, then `TmrReady`. `size` is the TMR size in the LOAD_TOC reply (64 MiB on Hawk
+    Point, 74 MiB on a Ryzen 7 8700G); `tmrOffset(size)` places it below the VCN windows or refuses it.
   * `3 LOAD_ENTRY(index)` (0..16): requires `TmrReady`, entry fully staged and not yet loaded; calls
     `pspLoadIpFw(fwType, fwBufMc + bufOffset, size)` once; duplicate load is refused.
   * `4 FINALIZE`: requires all 17 loaded bits; runs `pspAutoloadRlc() -> smuSend(0x3,0) -> smuSend(0x2,0) ->
