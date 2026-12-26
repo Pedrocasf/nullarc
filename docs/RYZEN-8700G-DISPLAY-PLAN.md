@@ -1,6 +1,6 @@
 # Ryzen 7 8700G: taking over the display
 
-**Status: D0 and D1 passed. `PhxAccel` has not been installed or run on an 8700G.** Each step marked **Approve** needs the owner's yes at the time.
+**Status: D0 to D3 passed. `PhxAccel` has not been installed or run on an 8700G.** Each step marked **Approve** needs the owner's yes at the time.
 The [firmware stage](RYZEN-8700G-FIRMWARE-PLAN.md) is done and comes first in every session that uses the GPU.
 
 ## What the code says
@@ -95,6 +95,19 @@ Result on this machine, at 1366x768:
 The first run read `0x3ae1`/`0x3ae2` (surface in use) and got 0. The driver does not use that pair. Zero-copy needs
 `0x3ae5`/`0x3ae6` to equal the scanout address, so read those before testing zero-copy. The takeover does not depend on
 them. Repeat D1 if the monitor, its port or the resolution changes.
+
+### D2: result
+
+A test variable survived a full shutdown and start, and stayed deleted after another. Each change was written out with
+`IONVRAM-FORCESYNCNOW-PROPERTY`. This covers changes made from macOS; `PhxAMDFB` deleting `phxfb-boot` early in startup is
+still unproven until D6.
+
+### D3: result
+
+The rescue stick is a copy of `PHXTEST` that differs only in `boot-args`; every file was read back and matched. With
+`PHXTEST` unplugged it started macOS, `kern.bootargs` held both `-phxfboff` and `-phxacceloff`, `PhxBringup` build 36 loaded
+and there was no panic. `PhxAccel` was not installed, so this proves the stick starts the Mac, not yet that the arguments
+stop the driver.
 
 ### D6: what a good takeover looks like
 
