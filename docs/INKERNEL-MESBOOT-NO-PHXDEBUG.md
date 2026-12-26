@@ -113,9 +113,13 @@ size): `psp_13_0_4_toc.bin` 2560 B, `gc_11_0_1_pfp.bin` 263424 B, `gc_11_0_1_me.
 
 ### `tools/phxctl/phx_boot_bringup.c`
 
-Subcommands: `layout | boot [--sdma] | claim | status | stage-fw --fw-dir DIR | fw-status`.
+Subcommands: `layout | boot [--sdma] [--log FILE] | claim | status | fw-status |
+stage-fw --fw-dir DIR [--resume] [--stop-after toc|prelude|entries] [--log FILE]`.
 `stage-fw` stages the TOC, calls `PRELUDE`, stages and `LOAD_ENTRY`s each of the 17 fixed entries in table order
-(chunks <= 4096 B), then calls `FINALIZE`. Exit codes: 0 ok, 1 usage, 74 selector step failed, 75 firmware
+(chunks <= 4096 B), then calls `FINALIZE`. `--stop-after` ends the run after that stage, and `--resume` continues it in
+the same boot from the kernel's STATUS; a failed or half-copied entry is not resumable. `--log` flushes one line to the
+disk before each step. Without these options the selector calls are unchanged. `tools/check_fw_stage_files.py` checks the
+files' SHA-256 and headers first. Exit codes: 0 ok, 1 usage, 73 log cannot be written, 74 selector step failed, 75 firmware
 directory/file rejected, 77 not root. `layout` also prints `hello_abi`/`hello_build` for in-kernel identity;
 `fw-status` prints phase, mask, geometry validity, last step/error, TOC bytes and loaded entries.
 

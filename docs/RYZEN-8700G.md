@@ -50,8 +50,8 @@ of step 2 have been seen on an 8700G (two short boots, macOS 26.6.2: 2 GiB UMA a
 `0x770000000`).
 
 1. `PhxBringup` attaches; `phx-fb-mc-base` is `0x8000000000` and the BAR0 length is 256 MiB.
-2. PSP and MES start, and the SMU answers. Its driver interface version must be 8; other AGESA firmware may differ and
-   is refused.
+2. PSP and MES start, and the SMU answers ([plan](RYZEN-8700G-FIRMWARE-PLAN.md)). The SMU's driver interface version
+   must be 8; other AGESA firmware may differ and is refused.
 3. The monitor is driven by OTG0/HUBP0. The driver assumes this, and an external output may be lit on another pipe.
    Keep `debug.phxfb_zerocopy=0` and `debug.phxfb_hwcursor=0` until this is confirmed.
 4. `PhxAMDFB` takes over. It still describes the display as built-in, and there is no hotplug or mode switching, so leave
