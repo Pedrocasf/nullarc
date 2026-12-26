@@ -13,6 +13,7 @@ import io as stdio
 import json
 import os
 from pathlib import Path
+import plistlib
 import shutil
 import subprocess
 import sys
@@ -40,8 +41,20 @@ POST_PM = {"state": 1, "dpm_min": 800, "dpm_max": 2700, "gfx_temp": 4050, "soc_t
 ADOPTED = "adopt queue -> kr 0x0\nadopt gfx queue -> kr 0x0\n"
 
 
-def geometry(**overrides):
-    value = dict(STARTUP.GEOMETRY)
+# What `mesboot layout` reports on the verified laptop and on an 8700G desktop. Literal on purpose: the tool derives
+# these, so the tests must not.
+LAPTOP_GEOMETRY = {
+    "MC_base": 0x8000000000, "physical_base": 0x780000000, "VRAM_bytes": 0x100000000, "aperture_bytes": 0x10000000,
+    "table_physical": 0x782400000, "default_physical": 0x782440000, "TMR_physical": 0x788000000,
+    "system_aperture_high": 0x203fff}
+DESKTOP_GEOMETRY = {
+    "MC_base": 0x8000000000, "physical_base": 0x7f0000000, "VRAM_bytes": 0x80000000, "aperture_bytes": 0x10000000,
+    "table_physical": 0x7f2400000, "default_physical": 0x7f2440000, "TMR_physical": 0x7f8000000,
+    "system_aperture_high": 0x201fff}
+
+
+def geometry(base=LAPTOP_GEOMETRY, **overrides):
+    value = dict(base)
     value["GPU_commands"] = 0
     value.update(overrides)
     return value
@@ -463,6 +476,17 @@ class StartupTest(unittest.TestCase):
             ("abi-mismatch", dict(abi=0xC0000)),
             ("geometry-mismatch", dict(geo=geometry(MC_base=0x8000001000))),
             ("geometry-mismatch", dict(geo=geometry(TMR_physical=0x788001000))),
+            # one machine's base or size with the other machine's derived addresses never adds up
+            ("geometry-mismatch", dict(geo=geometry(physical_base=0x7f0000000))),
+            ("geometry-mismatch", dict(geo=geometry(VRAM_bytes=0x80000000))),
+            ("geometry-mismatch", dict(geo=geometry(DESKTOP_GEOMETRY, table_physical=0x782400000))),
+            ("geometry-mismatch", dict(geo=geometry(DESKTOP_GEOMETRY, default_physical=0x782440000))),
+            ("geometry-mismatch", dict(geo=geometry(DESKTOP_GEOMETRY, system_aperture_high=0x203fff))),
+            ("geometry-mismatch", dict(geo=geometry(DESKTOP_GEOMETRY, aperture_bytes=0x80000000))),
+            ("geometry-mismatch", dict(geo=geometry(DESKTOP_GEOMETRY, MC_base=0x8100000000))),
+            ("geometry-mismatch", dict(geo=geometry(physical_base=None))),
+            ("geometry-mismatch", dict(geo=geometry(VRAM_bytes="0x100000000"))),
+            ("geometry-mismatch", dict(geo=geometry(VRAM_bytes=0))),
             ("layout-not-read-only", dict(geo=geometry(GPU_commands=1))),
         ]
         for reason, fields in cases:
@@ -474,6 +498,19 @@ class StartupTest(unittest.TestCase):
                 self.assertEqual(0, io.bringup_calls)
                 self.assertEqual(0, io.claim_calls)
                 self.assertEqual("failed", self.journal_record(journal)["outcome"])
+
+    def test_an_8700g_carve_out_starts_like_the_laptop(self):
+        result, _ = self.run_startup(FakeIO(geo=geometry(DESKTOP_GEOMETRY)))
+        self.assertEqual("started", result["status"], result)
+
+    def test_expected_geometry_matches_both_machines_and_refuses_impossible_ones(self):
+        for want in (LAPTOP_GEOMETRY, DESKTOP_GEOMETRY):
+            self.assertEqual(want, STARTUP.expected_geometry(want["physical_base"], want["VRAM_bytes"]))
+        for base, size in [(0, 1 << 32), (0x780000000, 0), (0x780001000, 1 << 32), (0x780000000, (1 << 32) + 4096),
+                           (0x780000000, 1 << 27), (0xfffff0000000, 1 << 32), (-(1 << 24), 1 << 32), (True, 1 << 32),
+                           (None, None)]:
+            with self.subTest(base=base, size=size):
+                self.assertIsNone(STARTUP.expected_geometry(base, size))
 
     def test_expect_build_is_explicit(self):
         result, _ = self.run_startup(FakeIO(build=36), expect_build=34)
@@ -1419,8 +1456,8 @@ class LiveIOAdapterTest(unittest.TestCase):
         record = io.service()
         self.assertEqual(36, record["build"])
         self.assertEqual("V2", record["stage"])
-        self.assertEqual(STARTUP.GEOMETRY["MC_base"], record["MC_base"])
-        self.assertEqual(STARTUP.GEOMETRY["system_aperture_high"], record["system_aperture_high"])
+        self.assertEqual(LAPTOP_GEOMETRY["MC_base"], record["MC_base"])
+        self.assertEqual(LAPTOP_GEOMETRY["system_aperture_high"], record["system_aperture_high"])
         self.assertEqual(0, record["GPU_commands"])
         self.assertEqual(0xC0001, record["hello_abi"])
         self.assertEqual(36, record["hello_build"])
@@ -1532,6 +1569,33 @@ class InKernelCliTest(unittest.TestCase):
         self.assertFalse(self.captured["in_kernel_boot"])
         self.assertEqual(0, self.run_flag())
         self.assertFalse(self.captured["in_kernel_boot"])
+
+
+class M2TargetDeviceTests(unittest.TestCase):
+    """The M2 target is one supported 780M provider: Hawk Point 0x1900 or Phoenix1 0x15bf (Ryzen 7 8700G)."""
+
+    @staticmethod
+    def provider(device, entry_id=1):
+        return {"IOObjectClass": "IOPCIDevice", "IORegistryEntryID": entry_id,
+                "vendor-id": b"\x02\x10\x00\x00", "device-id": device.to_bytes(4, "little"),
+                "IORegistryEntryChildren": [
+                    {"IOObjectClass": "PhxBringup", "phx-build": 36, "phx-startup": 1},
+                    {"IOObjectClass": "PhxAMDFB", "IORegistryEntryID": entry_id + 1}]}
+
+    def parse(self, *providers):
+        return STARTUP.parse_m2_topology(plistlib.dumps(list(providers)))
+
+    def test_supported_devices_bind(self):
+        for device in (0x1900, 0x15BF):
+            with self.subTest(device=hex(device)):
+                result = self.parse(self.provider(device))
+                self.assertEqual((1, 1, 36), (result["provider_count"], result["target_count"], result["build"]))
+
+    def test_other_or_ambiguous_devices_do_not_bind(self):
+        self.assertEqual(0, self.parse(self.provider(0x164E))["provider_count"])
+        both = self.parse(self.provider(0x1900), self.provider(0x15BF, 10))
+        self.assertEqual(2, both["provider_count"])
+        self.assertIsNone(both["target_id"])
 
 
 if __name__ == "__main__":

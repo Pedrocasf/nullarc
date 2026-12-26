@@ -94,18 +94,39 @@ BUILD34_STAGES = (None, "", "B34", "V1")
 DEFAULT_ROOT = "/Users/Shared/phx-v2"
 LIVE_PHXBOOT_OFF = "/Users/Shared/gpu/phxboot-off"
 
-# The layout tools prove exactly this geometry (mesboot layout prints it back). The startup refuses to act on
-# anything else before it opens a client or writes a register.
-GEOMETRY = {
-    "MC_base": 0x8000000000,
-    "physical_base": 0x780000000,
-    "VRAM_bytes": 0x100000000,
-    "aperture_bytes": 0x10000000,
-    "table_physical": 0x782400000,
-    "default_physical": 0x782440000,
-    "TMR_physical": 0x788000000,
-    "system_aperture_high": (0x8000000000 + 0x100000000 - 1) >> 18,
-}
+# The layout contract, the same rule as phx34_plan (tools/phxctl/PhxUpstream34Layout.h) and the kernel's
+# geometryValid(). The carve-out's physical base and size belong to the machine (4 GiB at 0x780000000 on the
+# verified laptop, 2 GiB at 0x7f0000000 on an 8700G desktop), so they are bounded, not pinned; everything else is
+# fixed or derived from them. The startup refuses to act on anything else before it opens a client or writes a
+# register.
+MC_BASE = 0x8000000000
+APERTURE_BYTES = 0x10000000
+TABLE_OFFSET = 0x2400000
+DEFAULT_OFFSET = 0x2440000
+TMR_OFFSET = 0x8000000
+CARVE_OUT_ALIGN = 1 << 24          # FB_OFFSET / FB_LOCATION count 16 MiB units
+ADDRESS_LIMIT = 1 << 48
+
+
+def expected_geometry(physical_base, vram_bytes):
+    """The one layout a carve-out of this base and size may have, or None when no valid layout has it."""
+    for value in (physical_base, vram_bytes):
+        if type(value) is not int or value <= 0 or value % CARVE_OUT_ALIGN:
+            return None
+    if (vram_bytes < APERTURE_BYTES or physical_base + vram_bytes > ADDRESS_LIMIT
+            or MC_BASE + vram_bytes > ADDRESS_LIMIT):
+        return None
+    return {
+        "MC_base": MC_BASE,
+        "physical_base": physical_base,
+        "VRAM_bytes": vram_bytes,
+        "aperture_bytes": APERTURE_BYTES,
+        "table_physical": physical_base + TABLE_OFFSET,
+        "default_physical": physical_base + DEFAULT_OFFSET,
+        "TMR_physical": physical_base + TMR_OFFSET,
+        "system_aperture_high": (MC_BASE + vram_bytes - 1) >> 18,
+    }
+
 
 # PhxV2Tables.h kStartup*: the additive startup contract the v2 candidate publishes as `phx-startup`.
 STARTUP_SERVICE = 1 << 0
@@ -164,10 +185,11 @@ M2_ARM_OPTIONAL = frozenset({"debug.phxfb_zerocopy"})
 # After the arm, these must read back before the hold may be released.
 M2_ARM_READBACK = ("debug.nvaccelfb", "debug.nvaccel_iop", "debug.phxagdc")
 
-# The single PCI provider this machine's panel and accelerator belong to (1002:1900, little-endian bytes as
+# The single PCI provider this machine's panel and accelerator belong to (1002:1900 Hawk Point or
+# 1002:15bf Phoenix1, e.g. the Ryzen 7 8700G; little-endian bytes as
 # `ioreg -a` reports them). The M2 probe binds every observation to THIS provider rather than to a class count.
 M2_TARGET_VENDOR = b"\x02\x10\x00\x00"
-M2_TARGET_DEVICE = b"\x00\x19\x00\x00"
+M2_TARGET_DEVICES = (b"\x00\x19\x00\x00", b"\xbf\x15\x00\x00")
 # PhxAMDFB::start sets IOFBDependentID = 'PHXF' << 32 | 1 and IOFBDependentIndex = 0 (src/phxaccel/accel/phxfb.cpp).
 M2_DEPENDENT_ID = (0x50485846 << 32) | 1
 M2_DEPENDENT_INDEX = 0
@@ -686,7 +708,7 @@ def parse_m2_topology(blob):
 
     `ioreg -a -l -r -d 2 -c IOPCIDevice` returns every PCI provider as a plist root, its services as direct
     children and their user clients one level deeper. The M2 target is the single PhxAMDFB service of the
-    single 1002:1900 provider; the startup bits come from that provider's PhxBringup child, and the display
+    single 1002:1900 or 1002:15bf provider; the startup bits come from that provider's PhxBringup child, and the display
     machine's NMXAccel is counted on the same provider. A class-count grep cannot distinguish another
     provider's head or a second PCI device, so the runner never uses one for the M2 path. The function is
     pure; `read_ok` false means the snapshot itself is unusable, not that the target is absent.
@@ -710,7 +732,7 @@ def parse_m2_topology(blob):
     result["read_ok"] = True
     providers = [entry for entry in value if entry.get("IOObjectClass") == "IOPCIDevice"
                  and entry.get("vendor-id") == M2_TARGET_VENDOR
-                 and entry.get("device-id") == M2_TARGET_DEVICE]
+                 and entry.get("device-id") in M2_TARGET_DEVICES]
     result["provider_count"] = len(providers)
     # Count every PhxAMDFB under every provider, not only the target's: a second panel is ambiguous even when
     # it belongs to another provider.
@@ -1025,7 +1047,11 @@ class Startup:
             raise StartupRefused("build34-stage-unexpected", stage)
         if self.config["expect_build"] is not None and build != self.config["expect_build"]:
             raise StartupRefused("build-not-expected", build)
-        for key, expected in GEOMETRY.items():
+        geometry = expected_geometry(service.get("physical_base"), service.get("VRAM_bytes"))
+        if geometry is None:
+            raise StartupRefused("geometry-mismatch", "no valid layout for physical_base %r VRAM_bytes %r" % (
+                service.get("physical_base"), service.get("VRAM_bytes")))
+        for key, expected in geometry.items():
             if service.get(key) != expected:
                 raise StartupRefused("geometry-mismatch", "%s %r != %#x" % (key, service.get(key), expected))
         if service.get("GPU_commands") != 0:

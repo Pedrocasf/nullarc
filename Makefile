@@ -1629,6 +1629,7 @@ test: $(TESTS) build/phx_surface_accept test-sysctl-oid-capacity $(TEST_BIN_DIR)
 	python3 -B tests/test_phxctl_cli.py
 	python3 -B tests/test_phxctl_mesboot_idle.py
 	python3 -B tests/test_phx_boot_bringup.py
+	python3 -B tests/test_check_fw_stage_files.py
 	python3 -B tests/test_phx_log_dump_cli.py
 	python3 -B tests/test_phx_v2_startup.py
 	python3 -B tests/test_v2_startup_stage.py

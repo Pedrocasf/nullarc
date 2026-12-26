@@ -75,6 +75,21 @@ static const struct phx_topology g_phx_780m_default = {
     {0, 0, 0}
 };
 
+/* Phoenix1 780M (Ryzen 7 8700G and 7x40-series). Same shape as Hawk Point, but the device ID must be the real one:
+ * RADV reports it as the Vulkan deviceID and NVMTLDriver only accepts a device whose ID equals the accelerator's. */
+static const struct phx_topology g_phx_780m_phoenix1_default = {
+    PHX_TOPOLOGY_VERSION, PHX_TOPOLOGY_CAPTURED | PHX_TOPOLOGY_RUNTIME_READY,
+    0x1002u, 0x15bfu, 0x06u, 0x0u, 0x0u,
+    1u, 2u, 6u, 4u, 0xfu, 12u,
+    {
+        {0x3fu, 0x3fu, 0x0u, 0x0u},
+        {0x0u, 0x0u, 0x0u, 0x0u},
+        {0x0u, 0x0u, 0x0u, 0x0u},
+        {0x0u, 0x0u, 0x0u, 0x0u}
+    },
+    {0, 0, 0}
+};
+
 static const struct phx_topology g_phx_760m_default = {
     PHX_TOPOLOGY_VERSION, PHX_TOPOLOGY_CAPTURED | PHX_TOPOLOGY_RUNTIME_READY,
     0x1002u, 0x1900u, 0xcau, 0x103cu, 0x8c6au,
@@ -108,7 +123,8 @@ static inline const struct phx_topology *phx_find_topology(uint32_t vendor, uint
     if (vendor != 0x1002) return 0;
     if (subvendor == 0x103c && subdevice == 0x8c6a) return &g_phx_760m_default;
     if (device == 0x15c8) return &g_phx_740m_default;
-    /* Default to 780M full profile for 0x1900 / 0x15bf / 0x164e */
+    if (device == 0x15bf) return &g_phx_780m_phoenix1_default;
+    /* Default to 780M full profile for 0x1900 / 0x164e */
     return &g_phx_780m_default;
 }
 

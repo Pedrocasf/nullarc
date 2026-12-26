@@ -111,6 +111,21 @@ void testGeometry() {
     CHECK_EQ(g.systemLow, static_cast<uint32_t>(0x8000000000ull >> 18));
     CHECK_EQ(g.systemHigh, static_cast<uint32_t>((0x8000000000ull + 0x100000000ull - 1) >> 18));
 
+    // The carve-out belongs to the machine: 2 GiB at 0x7f0000000, as an 8700G desktop reports it.
+    phx::ip::BootGeometry desktop{};
+    desktop.mcBase = 0x8000000000ull;
+    desktop.fbPhys = 0x7f0000000ull;
+    desktop.fbBytes = 0x80000000ull;
+    desktop.apertureBytes = 0x10000000ull;
+    desktop = phx::ip::MesBootstrap::derive(desktop);
+    CHECK(phx::ip::MesBootstrap::geometryValid(desktop));
+    CHECK_EQ(desktop.tablePhysical, 0x7f2400000ull);
+    CHECK_EQ(desktop.defaultPhysical, 0x7f2440000ull);
+    CHECK_EQ(desktop.tmrPhysical, 0x7f8000000ull);
+    CHECK_EQ(desktop.systemHigh, 0x201fffu);
+    desktop.tablePhysical = g.tablePhysical;   // the laptop's address does not fit this base
+    CHECK(!phx::ip::MesBootstrap::geometryValid(desktop));
+
     // Every field the shell could get wrong fails closed.
     phx::ip::BootGeometry b = g;
     b.mcBase = 0x800000000ull;

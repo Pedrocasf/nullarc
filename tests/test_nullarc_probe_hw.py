@@ -54,6 +54,30 @@ class TestNullarcProbeHw(unittest.TestCase):
                 self.assertEqual(vp["vcn_gpuvm_preferred"], exp_gpuvm_pref)
                 self._assert_regions_non_overlapping(vp["regions"], vram_mib * 1024 * 1024)
 
+    def test_simulate_ryzen_8700g(self) -> None:
+        def probe(*extra: str) -> tuple:
+            res = run_probe("--simulate", "--pci-id", "0x15bf", "--rev-id", "0x06",
+                            "--subsys-vendor", "0x1458", "--subsys-device", "0xd000",
+                            "--vram-mib", "4096", "--ram-gib", "32", *extra)
+            return res.returncode, json.loads(res.stdout)
+
+        code, data = probe("--bar0-mib", "256", "--console", "2560x1440")
+        self.assertEqual(code, 0)
+        self.assertIn("780M", data["hw_profile"]["name"])
+        self.assertEqual(data["hw_profile"]["cu_active_count"], 12)
+        self.assertEqual(data["machine_quirk"]["id"], "NULLARC_QUIRK_GENERIC")
+        self.assertEqual(data["bringup_blockers"], [])
+
+        code, data = probe("--bar0-mib", "4096")
+        self.assertEqual(code, 1)
+        self.assertEqual(data["bringup_blockers"], ["BAR0_NOT_256M_DISABLE_RESIZABLE_BAR"])
+
+        for console in ("3440x1440", "3840x2160"):
+            with self.subTest(console=console):
+                code, data = probe("--console", console)
+                self.assertEqual(code, 1)
+                self.assertEqual(data["bringup_blockers"], ["BOOT_CONSOLE_OVERLAPS_FIRMWARE_RINGS"])
+
     def test_simulate_subskus_and_rdna35(self) -> None:
         # 760M via CU hint, 740M (0x15c8), 890M (0x150e), 8060S (0x1586), 860M (0x1114)
         res_760 = run_probe("--simulate", "--pci-id", "0x15bf", "--cu-count", "8",

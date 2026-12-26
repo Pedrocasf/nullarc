@@ -25,7 +25,8 @@ PINNED = {
     # PHXN_HELLO_F_LIVEDIAG (bit 10) request/grant is additive capability negotiation: reserved[4] stays 16 B
     # and the 96 B struct is unchanged, so this revision is admission-only, not a layout change.
     'src/phxbringup/PhxNativeABI.h': 'bef2b9bf611d0e832d8cc133482af3cf990133d833fd9173c9730014949520e6',
-    'src/amd/phx_topology.h': '28445bee8fc0f13a08aa52f114e4570ab6d6b8c068421dd10cf16023c06014d5',
+    # Additive Phoenix1 (0x15bf) 780M entry; the 128 B wire layout and the 0x1900 table are unchanged.
+    'src/amd/phx_topology.h': '85554e7035515c8c448e471e71bf03aed8e42d9c4a660c18ea54b36a3855f443',
 }
 
 

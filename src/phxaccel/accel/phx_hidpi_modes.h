@@ -178,13 +178,13 @@ inline bool alignPitch(uint32_t width, uint32_t &pitchOut) {
 // [0x1400000,0x2400000). A scaled desktop (a 2880x1800 or 3200x2000 backing) does NOT fit the
 // console aperture, and extending it from offset 0 would map the PSP ring, the SMU table and the
 // TMR as writable framebuffer memory. The scaled backing therefore lives in the one high window
-// nothing in the live bring-up owns: [0x05000000,0x08000000), between fw_buf
-// [0x04000000,0x05000000) and the build34 TMR [0x08000000,0x0C000000).
+// nothing in the live bring-up owns: [0x05000000,0x06A00000), between fw_buf
+// [0x04000000,0x05000000) and the PSP TMR window [0x06A00000,0x0C400000).
 //
 // The slice is one fixed size (the largest registered backing, 1600x1000@2x pitch 12800) so
 // IOFBMemorySize is identical for every scaled mode; 0x100's 20,736,000 bytes fit inside it.
 inline constexpr uint64_t kScaledApertureOffset = 0x05000000ull;
-inline constexpr uint64_t kScaledApertureEnd    = 0x08000000ull;   // exclusive window bound
+inline constexpr uint64_t kScaledApertureEnd    = 0x06A00000ull;   // exclusive window bound
 inline constexpr uint64_t kScaledApertureBytes  = 25600000ull;     // 3200x2000, pitch 12800
 
 struct MemRange { uint64_t first, last; };   // inclusive, BAR-relative
@@ -199,7 +199,7 @@ inline constexpr MemRange kFirmwareRanges[] = {
     { 0x2400000, 0x2441000 - 1 },   // GART PTE table + zero page
     { 0x2500000, 0x2580500 - 1 },   // KIQ/MES/MEC/compute/gfx rings, WB, MQD, EOP, fences
     { 0x4000000, 0x5000000 - 1 },   // fw_buf
-    { 0x8000000, 0xC000000 - 1 },   // build34 TMR
+    { 0x6A00000, 0xC400000 - 1 },   // PSP TMR: placed in here by fw_stage_bootstrap.h, by its size
     { 0xC400000, 0xC4A2000 - 1 },   // VCN windows
     { 0xC500000, 0xE500000 - 1 },   // VCN decode arena (32 MiB default)
     { 0x10000000, 0x14000000 - 1 }, // PhxUmaPool pilot window

@@ -44,7 +44,8 @@ INPUTS = {
     # NVMTLEventSync.m moved with the Wave 14d host-backed present gate after the previous pin; re-pinned so
     # the offline DCN attachment suite tracks main (Item 265 touches none of its anchors).
     "NVMTLEventSync.m": "8ab16ab4d66f77d6a3ccf4fdbab8a77163a5fcb8b88ef3500893ba9a48b48a8f",
-    "nvmtl_vk.c": "c528fe04ebb29fa05897a3beb040ba610695ca66aa8ded0c2d9dc917d4a3ee2b",
+    # The 8700G port admits device id 0x15bf to the opt-in colour GTT gate in nvmtl_vk.c; no DCN anchor is touched.
+    "nvmtl_vk.c": "2dc9063d0570445fff5b63c6abdb9acfc9b125f3061cbae43214926eaddf1b0c",
     "nvmtl_vk.h": "67f0cb05bc124b0e31d6d25cb04ce15e23e877b5cea466e7a4b92c61f4a068a0",
 }
 
