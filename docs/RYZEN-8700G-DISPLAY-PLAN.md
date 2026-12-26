@@ -131,11 +131,12 @@ way to see why a screen is black. The owner decides this: it opens SSH on the lo
 | Still black after 3 minutes | If SSH works, save the logs and shut down from there. Otherwise hold the power button, then PSU off for 30 seconds |
 | Next start | Should be normal by itself, because the arming was used up |
 | Next start is black too | Start from the rescue stick, then `sudo nvram -d phxfb-boot` |
-| Panic or restart loop after D4 | Start from the rescue stick. If that also fails, use macOS Recovery to restore the AuxKC backup and remove `PhxAccel.kext` |
+| Panic or restart loop after D4 | Follow [Taking PhxAccel back out](PHXACCEL-UNDO.md) |
 | macOS works but the picture is wrong | Shut down; do not arm again |
 
 The rescue stick stops both parts of `PhxAccel` from starting, but the kext is still linked at startup. That is why D4 also
-needs a tested way to restore the AuxKC from Recovery, written out in full before it is run.
+needs a tested way to restore the AuxKC from Recovery: [Taking PhxAccel back out](PHXACCEL-UNDO.md). Its practice run in
+Recovery passed. A full backup of the Mac is still needed before D4.
 
 ## Open risks
 
@@ -143,7 +144,8 @@ needs a tested way to restore the AuxKC from Recovery, written out in full befor
 - D4 is the first change to the internal disk. Make a full backup first.
 - The GPU never goes idle after `boot` (see the firmware plan). The effect on a GPU-drawn desktop is unknown.
 - Sleep is untested. Keep the Mac awake in every step after `boot`.
-- Apple's HighPoint and AppleMobileDevice kexts are already in the AuxKC. Rebuilding it must keep them.
+- Apple's HighPoint and AppleMobileDevice kexts are already in the AuxKC. Rebuilding it must keep them. Check with
+  `kmutil inspect -A`: `AppleMobileDevice` has no executable, so `otool` never lists it.
 
 ## Done when
 
