@@ -1,7 +1,8 @@
 # Ryzen 7 8700G (AM5 desktop)
 
 **Status: experimental.** One 8700G has booted with `PhxBringup` alone (build 36): it attached and its SMU telemetry
-ran. The GPU's firmware, display takeover and Metal have not been tried, so nothing here is a hardware acceptance claim.
+ran. The GPU's firmware has loaded and the graphics engine has powered on once
+([results](RYZEN-8700G-FIRMWARE-PLAN.md)). MES, display takeover and Metal have not been tried, so nothing here is a hardware acceptance claim.
 
 The 8700G carries the same Radeon 780M as the verified laptop (`gfx1103`, 12 CUs) and uses the same firmware set. What
 differs is its identity and the desktop platform around it.

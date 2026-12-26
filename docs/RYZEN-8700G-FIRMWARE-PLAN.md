@@ -1,13 +1,19 @@
 # Ryzen 7 8700G: starting the GPU firmware
 
-**Status: B1 and B2 passed on an 8700G** (4 GiB UMA). **B3 was refused cleanly**, and its cause is fixed in source but not
-yet tried on the machine. B4 onwards has not run. Each step marked **Approve** needs the owner's yes at the time.
+**Status: B1 to B6 passed once on an 8700G** (2026-12-25, 4 GiB UMA). They have not been repeated on a second cold start.
+B7 and B8 have not run. Each step marked **Approve** needs the owner's yes at the time.
 
-B3 result: the PSP accepted the TOC and answered that it needs a **74 MiB** TMR (`0x4A00000`). The driver asked for the
-laptops' 64 MiB, and SETUP_TMR returned `0xffff0006` (bad parameters). macOS stayed up. The driver now asks for the size
+- **B4:** the PSP accepted all 17 firmware parts from release `20261019` (`loaded_mask=0x1ffff`).
+- **B5:** `phase=3(done)`; the graphics clock went from 0 to 800 MHz and the picture stayed up.
+- **B6:** over 10 minutes at light use, graphics 28 to 30 °C and whole chip 10 to 47 W (average 17 W), with no upward trend
+  and no errors, hangs or resets. `phx-pm-gpu-mw` reports VDDCR_VDD, which likely includes the CPU cores.
+
+B3 failed on its first try: the PSP accepted the TOC and answered that it needs a **74 MiB** TMR (`0x4A00000`). The driver
+asked for the laptops' 64 MiB, and SETUP_TMR returned `0xffff0006` (bad parameters). It now asks for the size
 the PSP reports. 64 MiB stays at `0x8000000`; 74 MiB goes to `0x7A00000`, so it ends where the VCN windows start.
 `bringup5.sh` still asks for 64 MiB and cannot work on this chip.
-It covers step 2 of [RYZEN-8700G.md](RYZEN-8700G.md): PSP and MES. Display takeover, Metal and video come later.
+
+This plan covers step 2 of [RYZEN-8700G.md](RYZEN-8700G.md): PSP and MES. Display takeover, Metal and video come later.
 
 ## Starting point
 
@@ -103,10 +109,10 @@ memory and is lost at power-off. A hard power-off can still damage files that ar
 ## Open risks
 
 - The sequence is proven on Hawk Point `1002:1900` laptops. The 8700G uses the same firmware set, but its BIOS and PSP
-  version are unknown to us, and the PSP may refuse a file. That is a clean stop, not damage.
-- B3 and B5 are the likeliest to freeze: they are the first commands to the PSP and the first graphics power-on.
-- The monitor is still driven by the firmware's own setup. Powering the graphics engine should not touch it, but this has
-  not been seen on a desktop with an external monitor.
+  version are unknown to us. This one accepted every file; another BIOS may not. That is a clean stop, not damage.
+- B7 is the likeliest step left to freeze: it is the first time MES and the queues start.
+- The monitor is still driven by the firmware's own setup. Powering the graphics engine did not disturb it at
+  1366x768; other modes are untried.
 - macOS 26.6.2 is older than the verified 26.7.2.
 
 ## Done when
