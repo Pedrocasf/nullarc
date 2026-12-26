@@ -138,6 +138,16 @@ void testGeometryAndInit() {
     CHECK_EQ(g.tmrPa, 0x788000000ull);
     CHECK(phx::ip::FwStageBootstrap::geometryValid(g));
 
+    // 2 GiB at 0x7f0000000, as an 8700G desktop reports it.
+    phx::ip::FwStageGeometry desktop = liveGeometry();
+    desktop.fbPhys = 0x7f0000000ull;
+    desktop.fbBytes = 0x80000000ull;
+    desktop = phx::ip::FwStageBootstrap::derive(desktop);
+    CHECK_EQ(desktop.tmrPa, 0x7f8000000ull);
+    CHECK(phx::ip::FwStageBootstrap::geometryValid(desktop));
+    desktop.tmrPa = g.tmrPa;
+    CHECK(!phx::ip::FwStageBootstrap::geometryValid(desktop));
+
     phx::ip::FwStageGeometry b = g;
     b.mcBase = 0x800000000ull; CHECK(!phx::ip::FwStageBootstrap::geometryValid(b));
     b = g; b.fbPhys += 0x1000ull; CHECK(!phx::ip::FwStageBootstrap::geometryValid(b));
