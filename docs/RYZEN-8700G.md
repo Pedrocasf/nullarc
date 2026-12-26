@@ -1,7 +1,7 @@
 # Ryzen 7 8700G (AM5 desktop)
 
 **Status: experimental.** One 8700G has booted with `PhxBringup` alone (build 36): it attached and its SMU telemetry
-ran. The GPU's firmware has loaded and MES has run both queues for 30 minutes on one cold start
+ran. The GPU's firmware has loaded and MES has run both queues for 30 minutes on two cold starts
 ([results](RYZEN-8700G-FIRMWARE-PLAN.md)). Display takeover and Metal have not been tried, so nothing here is a hardware
 acceptance claim.
 

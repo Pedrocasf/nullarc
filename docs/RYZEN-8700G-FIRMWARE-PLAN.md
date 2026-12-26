@@ -1,21 +1,26 @@
 # Ryzen 7 8700G: starting the GPU firmware
 
-**Status: B1 to B8 have passed on an 8700G** (2026-12-25, 4 GiB UMA): B1 to B5 on two cold starts, B7 and B8 on one. B8
-must pass on a second cold start before this stage is done. Each step marked **Approve** needs the owner's yes at the time.
+**Status: done on one 8700G** (2026-12-25, 4 GiB UMA). B1 to B5 passed on three cold starts, B7 and B8 on two. Each step
+marked **Approve** needs the owner's yes at the time.
 
 - **B4:** the PSP accepted all 17 firmware parts from release `20261019` (`loaded_mask=0x1ffff`).
 - **B5:** `phase=3(done)`; the graphics clock went from 0 to 800 MHz and the picture stayed up.
 - **B6:** over 10 minutes at light use, graphics 28 to 30 °C and whole chip 10 to 47 W (average 17 W), with no upward trend
   and no errors, hangs or resets. `phx-pm-gpu-mw` reports VDDCR_VDD, which likely includes the CPU cores.
 - **B7:** `state=2(succeeded)`, `phase=9`, `mes_fence=3`; both queues were adopted and `phx-startup` reached `0xf`.
-- **B8:** over 30 minutes, graphics 39 to 43 °C and whole chip 39 W on average, level throughout, with no errors, hangs,
-  resets or memory faults.
+- **B8:** two 30-minute watches, graphics 38 to 43 °C and whole chip 39 and 42 W on average, level throughout, with no
+  errors, hangs, resets or memory faults.
+- **Repeats:** a second `stage-fw` or `boot` in the same start was refused (`0xe00002c5`) and disturbed nothing.
 
 **Open: the GPU never goes idle after B7.** The SMU reports 99% load and holds 2900 MHz, so the chip draws more than it
-should (39 W on average, against 17 W in B6). Nothing is stuck: the graphics ring's read and write pointers match (960) and
+should (about 40 W on average, against 17 W in B6). Nothing is stuck: the graphics ring's read and write pointers match (960) and
 MES answered every command. `GRBM_STATUS` is `0xa800302c`, the value `mesboot.c` records at idle on a laptop (Linux:
 `0x302c`). Both causes named there, the doorbell range and the oversubscription timer, are already handled, so this one is
 unknown.
+
+Workaround until Metal needs the speed: `sudo sysctl debug.phx_pm_gfx_max=800 debug.phx_pm_mode=1` after `boot`. In a
+1-minute sample it brought the chip to 28 W and the graphics to 34 °C; the load still read 99%. Set both to 0 to undo it.
+A shutdown clears it.
 
 B3 failed on its first try: the PSP accepted the TOC and answered that it needs a **74 MiB** TMR (`0x4A00000`). The driver
 asked for the laptops' 64 MiB, and SETUP_TMR returned `0xffff0006` (bad parameters). It now asks for the size
@@ -125,4 +130,4 @@ memory and is lost at power-off. A hard power-off can still damage files that ar
 
 ## Done when
 
-B8 passes on two separate cold starts. Then record it in [HCL.md](HCL.md) and plan display takeover.
+B8 passes on two separate cold starts. It has. Next: plan display takeover.
