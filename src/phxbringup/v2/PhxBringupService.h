@@ -501,7 +501,7 @@ private:
         phx::Status writeFwBuf(uint32_t offset, const void *data, uint32_t len) override;
         phx::Status pspDestroy() override;
         phx::Status pspCreate(uint32_t ringSize) override;
-        phx::Status pspLoadToc(uint64_t tocMc, uint32_t size) override;
+        phx::Status pspLoadToc(uint64_t tocMc, uint32_t size, uint32_t *tmrBytes) override;
         phx::Status pspSetupTmr(uint64_t tmrMc, uint32_t size, uint64_t tmrPa) override;
         phx::Status pspLoadIpFw(uint32_t fwType, uint64_t mcAddr, uint32_t size) override;
         phx::Status pspAutoloadRlc() override;
@@ -698,6 +698,7 @@ private:
     uint64_t ringMc_ = 0, ringOff_ = 0, cmdOff_ = 0, cmdMc_ = 0, fenceOff_ = 0, fenceMc_ = 0;
     uint32_t fenceCounter_ = 0;
     uint64_t tmrOff_ = 0, tmrMc_ = 0, tmrSize_ = 0;
+    uint32_t tocTmrBytes_ = 0;      // the TMR size in the last LOAD_TOC reply; 0 when it was refused
     uint64_t fwBufOff_ = 0, fwBufMc_ = 0, fwBufSize_ = 0;
     bool     tmrSetUp_ = false;
     IOBufferMemoryDescriptor *sysBuf_ = nullptr;

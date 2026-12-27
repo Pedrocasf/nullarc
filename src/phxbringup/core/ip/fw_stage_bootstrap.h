@@ -28,8 +28,12 @@ namespace ip {
 
 // The proven layout offsets (tools/phxctl/PhxUpstream34Layout.h and bringup5.sh).
 static constexpr uint64_t kFwTocOffset     = 0x4000000ull;
+// The PSP answers LOAD_TOC with the TMR size it needs, and refuses SETUP_TMR below it: 64 MiB on Hawk Point laptops,
+// 74 MiB on a Ryzen 7 8700G. The TMR stays at kFwTmrOffset while it fits; a larger one ends at kFwTmrEnd instead.
 static constexpr uint64_t kFwTmrOffset     = 0x8000000ull;
-static constexpr uint64_t kFwTmrBytes      = 0x4000000ull;
+static constexpr uint64_t kFwTmrLowest     = 0x6A00000ull;   // above the scaled scanout slice (0x5000000 + 25600000)
+static constexpr uint64_t kFwTmrEnd        = 0xC400000ull;   // exclusive: the VCN windows start here
+static constexpr uint64_t kFwTmrAlign      = 0x200000ull;    // Linux aligns the TMR to 1 MiB
 static constexpr uint64_t kFwBufOffset     = 0x4000000ull;
 static constexpr uint64_t kFwBufSize       = 0x1000000ull;
 static constexpr uint32_t kFwTocBytes      = 2304u;
@@ -60,7 +64,7 @@ struct FwStageGeometry {
     uint64_t fbBytes = 0;
     uint64_t apertureBytes = 0;
     uint64_t tocMc = 0;      // mcBase + kFwTocOffset
-    uint64_t tmrMc = 0;      // mcBase + kFwTmrOffset
+    uint64_t tmrMc = 0;      // mcBase + kFwTmrOffset, where a TMR that fits is put
     uint64_t tmrPa = 0;      // fbPhys + kFwTmrOffset
 };
 
@@ -73,7 +77,8 @@ public:
     virtual Status writeFwBuf(uint32_t offset, const void *data, uint32_t len) = 0;
     virtual Status pspDestroy() = 0;
     virtual Status pspCreate(uint32_t ringSize) = 0;
-    virtual Status pspLoadToc(uint64_t tocMc, uint32_t size) = 0;
+    // *tmrBytes: the TMR size from the PSP's reply.
+    virtual Status pspLoadToc(uint64_t tocMc, uint32_t size, uint32_t *tmrBytes) = 0;
     virtual Status pspSetupTmr(uint64_t tmrMc, uint32_t size, uint64_t tmrPa) = 0;
     virtual Status pspLoadIpFw(uint32_t fwType, uint64_t mcAddr, uint32_t size) = 0;
     virtual Status pspAutoloadRlc() = 0;
@@ -110,7 +115,8 @@ public:
     Status stageChunk(uint32_t slot, uint32_t relOffset, const void *data, uint32_t len);
 
     // Requires a fully staged TOC (2304 bytes). Runs pspDestroy -> pspCreate(0x1100000) -> pspLoadToc ->
-    // pspSetupTmr, then reaches TmrReady. Any seam failure latches Failed.
+    // pspSetupTmr with the size LOAD_TOC reported, then reaches TmrReady. Any seam failure, or a size that has no
+    // place, latches Failed.
     Status prelude();
 
     // Requires TmrReady and a fully staged entry; loads entry index (0..16) once and sets its loaded bit.
@@ -135,6 +141,8 @@ public:
 
     static FwStageGeometry derive(const FwStageGeometry &live);
     static bool geometryValid(const FwStageGeometry &g);
+    // VRAM offset for a TMR of this size, or 0 when the size is not one this layout can hold.
+    static uint64_t tmrOffset(uint32_t bytes);
     static const FwEntry &entry(uint32_t index);
     static const FwEntry *entries();
 

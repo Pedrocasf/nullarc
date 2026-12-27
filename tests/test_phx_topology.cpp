@@ -2,6 +2,7 @@
 #include "../src/phxbringup/PhxNativeABI.h"
 #include <cassert>
 #include <cstdio>
+#include <initializer_list>
 
 int main() {
     static_assert(sizeof(phxn_info) == 192, "legacy wire layout unchanged");
@@ -39,6 +40,16 @@ int main() {
     const phx_topology *t_780 = phx_find_topology(0x1002, 0x1900, 0xc8, 0x1002, 0x1900);
     assert(t_780 == &g_phx_780m_default);
     assert(t_780->cu_active_number == 12);
+
+    // Ryzen 7 8700G (Phoenix1 0x15bf rev 0x06): same shape, but its own PCI identity. RADV reports this device ID
+    // and NVMTLDriver refuses a Vulkan device whose ID differs from the accelerator's.
+    for (uint32_t sub : {0x1458d000u, 0x14627e28u}) {
+        const phx_topology *t = phx_find_topology(0x1002, 0x15bf, 0x06, sub >> 16, sub & 0xffff);
+        assert(t == &g_phx_780m_phoenix1_default && phx_topology_valid(t));
+        assert(t->device == 0x15bf && t->revision == 0x06);
+        assert(t->cu_active_number == 12 && t->num_rb_pipes == 4);
+    }
+    assert(t_780->device == 0x1900);
 
     // 5. Test invalid shapes
     phx_topology bad = g_phx_780m_default;

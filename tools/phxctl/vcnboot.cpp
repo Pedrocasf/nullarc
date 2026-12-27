@@ -217,12 +217,12 @@ static const uint64_t kRingOff = kFwSharedOff + phx_vcn40::kFwSharedBytes;
 static const uint64_t kWindowsBytes = VCN_RING_DW * 4 + phx_vcn40::kStackBytes + phx_vcn40::kContextBytes +
                                       phx_vcn40::kFwSharedBytes;
 
-// `base` is the GPU's FB location in MC space (phx-fb-mc-base): the plan is the same offline and live, only the
-// base differs.
-static phx_vcn40::BootInput bootInput(uint64_t base, uint64_t fwAddr, uint32_t fwBytes) {
+// `base` is the GPU's FB location in MC space (phx-fb-mc-base) and `size` its UMA carve-out (phx-fb-size), which the
+// windows must fit in: the plan is the same offline and live, only these two differ.
+static phx_vcn40::BootInput bootInput(uint64_t base, uint64_t size, uint64_t fwAddr, uint32_t fwBytes) {
     phx_vcn40::BootInput in{};
     in.vramBase = base;
-    in.vramSize = 4ull << 30;                     // this GPU's UMA carve-out (phx-fb-size)
+    in.vramSize = size;
     in.fwTmrMc = fwAddr;
     in.stackMc = base + kStackOff;
     in.contextMc = base + kContextOff;
@@ -393,7 +393,7 @@ static int cmd_power(bool up) {
 static int cmd_plan(void) {
     const uint64_t base = 0x8000000000ull;   // this GPU's FB location (phx-fb-mc-base); 'status' prints the live one
     phx_vcn40::BootPlan plan;
-    const phx_vcn40::BootInput in = bootInput(base, base + 0x8000000, 403600);   // the TMR start; vcn_4_0_2.bin payload (0x62890)
+    const phx_vcn40::BootInput in = bootInput(base, 4ull << 30, base + 0x8000000, 403600);   // the TMR start; vcn_4_0_2.bin payload (0x62890)
     if (!phx_vcn40::buildBootPlan(in, plan))
         die("the start plan does not validate offline");
     printf("fw_cache_bytes 0x%x\n", plan.fwCacheBytes);
@@ -546,7 +546,7 @@ static int cmd_boot(uint64_t fwAddr, uint32_t fwBytes, bool zeroWindows) {
         if (!vram_is_zero(kStackOff + o, 4096))
             die("VRAM +0x%llx is in use (does not read zero): not overwriting it (pass --zero-windows to clear cold DRAM)",
                 (unsigned long long)(kStackOff + o));
-    const phx_vcn40::BootInput in = bootInput(fbMcBase, fwAddr, fwBytes);
+    const phx_vcn40::BootInput in = bootInput(fbMcBase, fbSize, fwAddr, fwBytes);
     phx_vcn40::BootPlan plan;
     if (!phx_vcn40::buildBootPlan(in, plan))
         die("the start plan does not validate for this firmware address and this VRAM");

@@ -2366,12 +2366,12 @@ static VkResult nvmtl_alloc_opaque_image_mem(const VkMemoryRequirements *mr, voi
     }
     return result;
 }
-/* NVMTL_PHOENIX_COLOR_GTT=1: on Phoenix (Vulkan device id 0x1900, AMD vendor) allocate 2-D colour images of the
+/* NVMTL_PHOENIX_COLOR_GTT=1: on Phoenix (Vulkan device id 0x1900 or 0x15bf, AMD vendor) allocate 2-D colour images of the
    formats below in a host-visible, host-coherent, NON device-local memory type instead of the usual one.
    Off unless the variable is exactly "1". */
 static int nvmtl_phoenix_color_gtt(uint32_t format, uint32_t type)
 {
-    if (g_device_id != 0x1900 || nvmtl_vk_vendor() != 0x1002 || type != 2 ||
+    if ((g_device_id != 0x1900 && g_device_id != 0x15bf) || nvmtl_vk_vendor() != 0x1002 || type != 2 ||
         (format != VK_FORMAT_B8G8R8A8_UNORM && format != VK_FORMAT_B8G8R8A8_SRGB &&
          format != VK_FORMAT_R8_UNORM && format != VK_FORMAT_R16G16B16A16_SFLOAT)) return 0;
     const char *mode = getenv("NVMTL_PHOENIX_COLOR_GTT");

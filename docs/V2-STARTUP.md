@@ -83,10 +83,11 @@ Identity admission (before any client open or register write):
 * build 34 (stable entry, stage absent/`B34`/`V1`) or build 36 with `phx-stage == "V2"`; anything else is
   refused, including withdrawn build 41/42 numbers;
 * `hello_build == build` and `hello_abi == 0xc0001` (ABI 1.12) from `phxctl hello`;
-* the pinned geometry from `mesboot layout`: `MC_base 0x8000000000`, `physical_base 0x780000000`,
-  `VRAM_bytes 0x100000000` (4 GiB UMA), `aperture_bytes 0x10000000`, `table_physical 0x782400000`,
-  `default_physical 0x782440000`, `TMR_physical 0x788000000`, `system_aperture_high 0x203fff`, and
-  `GPU_commands == 0` (the layout read is proven to have issued no GPU command);
+* the geometry from `mesboot layout`: `MC_base 0x8000000000` and `aperture_bytes 0x10000000` are fixed. The
+  carve-out's `physical_base` and `VRAM_bytes` belong to the machine and are bounded (16 MiB aligned, at least the
+  aperture, inside 48 bits). `table_physical`, `default_physical`, `TMR_physical` and `system_aperture_high` must be
+  exactly what those two give, by the rule of `phx34_plan`. The verified laptop is 4 GiB at `0x780000000`; an 8700G
+  has reported 2 GiB at `0x7f0000000` and 4 GiB at `0x770000000`. `GPU_commands == 0` (the layout read is proven to have issued no GPU command);
 * the C tools enforce the same layout/reserved-region plan and both identity checks before opening a client.
 
 ## HiDPI: explicit configuration, supervised, stale vs new

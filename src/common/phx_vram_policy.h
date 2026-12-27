@@ -43,10 +43,10 @@ extern "C" {
 #define PHX_VRAM_GART_BOOT_BYTES   (0x00200000ull) /* 2 MiB reserved (0x2400000..0x2600000) */
 #define PHX_VRAM_FW_BUF_OFF        (0x04000000ull) /* 16 MiB firmware staging buffer */
 #define PHX_VRAM_FW_BUF_BYTES      (0x01000000ull)
-#define PHX_VRAM_SCALED_FB_OFF     (0x05000000ull) /* 48 MiB scaled HiDPI scanout window */
-#define PHX_VRAM_SCALED_FB_BYTES   (0x03000000ull)
-#define PHX_VRAM_POLICY_TMR_OFF    (0x08000000ull) /* 64 MiB PSP TMR */
-#define PHX_VRAM_TMR_BYTES         (0x04000000ull)
+#define PHX_VRAM_SCALED_FB_OFF     (0x05000000ull) /* 26 MiB scaled HiDPI scanout window */
+#define PHX_VRAM_SCALED_FB_BYTES   (0x01A00000ull)
+#define PHX_VRAM_POLICY_TMR_OFF    (0x06A00000ull) /* window the PSP TMR (64..90 MiB) is placed in */
+#define PHX_VRAM_TMR_BYTES         (0x05A00000ull)
 #ifndef PHX_VRAM_TMR_OFF
 #define PHX_VRAM_TMR_OFF           PHX_VRAM_POLICY_TMR_OFF
 #endif
@@ -55,6 +55,13 @@ extern "C" {
 #define PHX_VRAM_VCN_BAR0_OFF      (0x0C600000ull) /* Proven 58 MiB BAR0 VCN arena fallback */
 #define PHX_VRAM_VCN_BAR0_BYTES    (58ull * PHX_VRAM_MIB)
 #define PHX_VRAM_TOP_RESERVE_BYTES (64ull * PHX_VRAM_MIB) /* Top-of-VRAM PSP/IP discovery reserve */
+
+/* The firmware (GOP) console sits at VRAM offset 0. Bring-up writes its PSP ring, SMU table and GART from
+ * PHX_VRAM_FW_RING_OFF up, so a console reaching that far would overwrite them (and be overwritten): 2560x1600x4
+ * fits, 3440x1440x4 and 3840x2160x4 do not. False for an empty or overflowing geometry. */
+static inline bool phx_vram_boot_console_fits(uint64_t row_bytes, uint64_t height) {
+    return row_bytes != 0u && height != 0u && row_bytes <= PHX_VRAM_FW_RING_OFF / height;
+}
 
 typedef enum phx_vram_status {
     PHX_VRAM_OK = 0,

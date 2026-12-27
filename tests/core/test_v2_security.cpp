@@ -205,7 +205,7 @@ struct CountingFwIo final : phx::ip::FwStageIo {
     Status writeFwBuf(uint32_t, const void *, uint32_t) override { calls++; return writeResult; }
     Status pspDestroy() override { calls++; return Status::Ok; }
     Status pspCreate(uint32_t) override { calls++; return Status::Ok; }
-    Status pspLoadToc(uint64_t, uint32_t) override { calls++; return Status::Ok; }
+    Status pspLoadToc(uint64_t, uint32_t, uint32_t *tmrBytes) override { *tmrBytes = 0x4000000u; calls++; return Status::Ok; }
     Status pspSetupTmr(uint64_t, uint32_t, uint64_t) override { calls++; return Status::Ok; }
     Status pspLoadIpFw(uint32_t, uint64_t, uint32_t) override { calls++; return Status::Ok; }
     Status pspAutoloadRlc() override { calls++; return Status::Ok; }

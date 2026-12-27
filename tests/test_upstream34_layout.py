@@ -75,6 +75,67 @@ class Upstream34LayoutTests(unittest.TestCase):
         for key in ["first_last_PTE_match", "table_base_match", "system_range_match", "default_addresses_match"]:
             self.assertTrue(trace[key], key)
 
+    def test_8700g_carve_out_is_laid_out_from_its_own_base(self):
+        # 2 GiB at 0x7f0000000, as an 8700G desktop reports it: every PTE and register follows that base.
+        result, trace = self.invoke("mesboot", "gart", fixture="desktop-8700g")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(65536, trace["table_writes"])
+        self.assertEqual(0, trace["table_errors"])
+        for key in ["first_last_PTE_match", "table_base_match", "system_range_match", "default_addresses_match"]:
+            self.assertTrue(trace[key], key)
+        result, trace = self.invoke("mesboot", "layout", fixture="desktop-8700g")
+        layout = json.loads(result.stdout.splitlines()[0])
+        self.assertEqual(0, trace["writes"])
+        self.assertEqual(
+            {"physical_base": 0x7f0000000, "VRAM_bytes": 0x80000000, "table_physical": 0x7f2400000,
+             "default_physical": 0x7f2440000, "TMR_physical": 0x7f8000000, "system_aperture_high": 0x201fff},
+            {key: layout[key] for key in ("physical_base", "VRAM_bytes", "table_physical", "default_physical",
+                                          "TMR_physical", "system_aperture_high")})
+        result, _ = self.invoke("phxctl", "layout", fixture="desktop-8700g")
+        self.assertEqual("67108864 128 134217728 128 4160749568 7", result.stdout.splitlines()[0])
+
+    def test_startup_tool_and_helpers_share_one_geometry_rule(self):
+        # phx_v2_startup.expected_geometry() restates phx34_plan(): compare them value for value.
+        spec = importlib.util.spec_from_file_location("phx_v2_startup", ROOT / "tools/phx_v2_startup.py")
+        startup = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(startup)
+        source, binary = self.work / "plan.c", self.work / "plan"
+        source.write_text('''#include <stdio.h>
+#include <stdlib.h>
+#include "PhxUpstream34Layout.h"
+int main(int argc, char **argv) {
+   for (int i = 1; i + 1 < argc; i += 2) {
+      struct Phx34Geometry g = {0x8000000000ull, strtoull(argv[i], 0, 0), strtoull(argv[i + 1], 0, 0), 0x10000000ull};
+      struct Phx34Plan p;
+      if (!phx34_plan(&g, &p)) { puts("refused"); continue; }
+      printf("%llu %llu %llu %u\\n", (unsigned long long)p.tablePhysical, (unsigned long long)p.defaultPhysical,
+             (unsigned long long)p.tmrPhysical, p.systemHigh);
+   }
+   return 0;
+}
+''')
+        BUILD.run(["/usr/bin/xcrun", "clang", "-Wall", "-Wextra", "-Werror", "-Wno-unused-function",
+                   "-I" + str(self.source), str(source), "-o", str(binary)])
+        bases = [0, 1 << 24, 0x6a0000000, 0x770000000, 0x780000000, 0x780001000, 0x7f0000000, 0xfffffe000000,
+                 (1 << 48) - (2 << 30), 1 << 48]
+        sizes = [0, 1 << 24, 0x8000000, 0x10000000, 0x10000001, 1 << 30, 2 << 30, 4 << 30, 6 << 30, 16 << 30, 1 << 48]
+        cases = [(base, size) for base in bases for size in sizes]
+        lines = BUILD.run([str(binary), *[str(value) for case in cases for value in case]]).decode().splitlines()
+        self.assertEqual(len(cases), len(lines))
+        accepted = 0
+        for (base, size), line in zip(cases, lines):
+            with self.subTest(base=hex(base), size=hex(size)):
+                g = startup.expected_geometry(base, size)
+                if line == "refused":
+                    self.assertIsNone(g)
+                else:
+                    accepted += 1
+                    self.assertEqual([int(word) for word in line.split()],
+                                     [g["table_physical"], g["default_physical"], g["TMR_physical"],
+                                      g["system_aperture_high"]])
+        self.assertGreater(accepted, 20)
+        self.assertLess(accepted, len(cases))
+
     def test_both_helpers_refuse_bad_registry_before_opening_client(self):
         fixtures = ["missing", "wrong-type", "zero", "negative", "unaligned", "overflow",
                     "small-aperture", "small-vram", "zero-size", "wrong-mc", "build39",

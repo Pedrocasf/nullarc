@@ -109,7 +109,9 @@ PATCH = ROOT / "tools/build34_refresh_descriptor.patch"
 # patch still applies cleanly with zero context drift.
 # Wave 17B (Item 269): re-pinned for the read-only native_buf_host callback wiring in nvmtl_vk.c;
 # tools/build34_refresh_descriptor.patch still applies cleanly with zero context drift.
-BASELINE_SHA256 = "c528fe04ebb29fa05897a3beb040ba610695ca66aa8ded0c2d9dc917d4a3ee2b"
+# Re-pinned for the Ryzen 7 8700G port (NVMTL_PHOENIX_COLOR_GTT also accepts 1002:15bf);
+# tools/build34_refresh_descriptor.patch still applies cleanly.
+BASELINE_SHA256 = "2dc9063d0570445fff5b63c6abdb9acfc9b125f3061cbae43214926eaddf1b0c"
 
 
 def function(text, signature):

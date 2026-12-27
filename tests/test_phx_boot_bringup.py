@@ -92,6 +92,126 @@ kern_return_t IOConnectCallMethod(mach_port_t c, uint32_t sel, const uint64_t *i
 '''
 
 
+# Selector 129 as the kernel answers it: the real core state machine, with recording hardware. The driver outlives the
+# tool, so calls are journalled and each new process replays them first.
+CORE_IOKIT = r'''
+#include <IOKit/IOKitLib.h>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include "fw_stage_bootstrap.h"
+using namespace phx;
+using namespace phx::ip;
+
+static bool replaying;
+static const char *failAt;      // hardware call that fails
+static uint32_t fnv(const void *p, uint32_t n)
+{
+    uint32_t h = 2166136261u;
+    for (uint32_t i = 0; i < n; i++) { h ^= static_cast<const uint8_t *>(p)[i]; h *= 16777619u; }
+    return h;
+}
+static uint32_t logLines()
+{
+    FILE *f = getenv("LOGFILE") ? fopen(getenv("LOGFILE"), "r") : nullptr;
+    uint32_t n = 0;
+    for (int c; f && (c = fgetc(f)) != EOF;) n += c == '\n';
+    if (f) fclose(f);
+    return n;
+}
+struct Hw : FwStageIo {
+    Status hit(const char *what, uint64_t a = 0, uint64_t b = 0) {
+        if (!replaying) {
+            FILE *f = fopen(getenv("TRACE"), "a");
+            fprintf(f, "%s %llx %llx log=%u\n", what, (unsigned long long)a, (unsigned long long)b, logLines());
+            fclose(f);
+        }
+        return failAt && !strcmp(failAt, what) ? Status::Timeout : Status::Ok;
+    }
+    Status writeFwBuf(uint32_t o, const void *d, uint32_t n) override { return hit("write", o, d ? fnv(d, n) : 0); }
+    Status pspDestroy() override { return hit("destroy"); }
+    Status pspCreate(uint32_t n) override { return hit("create", n); }
+    Status pspLoadToc(uint64_t mc, uint32_t n, uint32_t *tmr) override { *tmr = 0x4A00000; return hit("toc", mc, n); }
+    Status pspSetupTmr(uint64_t mc, uint32_t, uint64_t pa) override { return hit("tmr", mc, pa); }
+    Status pspLoadIpFw(uint32_t t, uint64_t mc, uint32_t) override { return hit("load", t, mc); }
+    Status pspAutoloadRlc() override { return hit("rlc"); }
+    Status smuSend(uint32_t m, uint32_t p) override { return hit("smu", m, p); }
+    void delayMs(uint32_t ms) override { hit("delay", ms); }
+};
+static Hw hw;
+static FwStageBootstrap core;
+
+static Status apply(uint32_t op, uint32_t a, uint32_t b, const void *data, uint32_t len)
+{
+    if (op == 1) return core.stageChunk(a, b, data, len);
+    if (op == 2) return core.prelude();
+    if (op == 3) return core.loadEntry(a);
+    if (op == 4) return core.finalize();
+    return Status::BadArgument;
+}
+static void restore()
+{
+    static bool done;
+    if (done) return;
+    done = true;
+    FwStageGeometry g{};
+    g.mcBase = 0x8000000000ull; g.fbPhys = 0x770000000ull; g.fbBytes = 0x100000000ull;
+    g.apertureBytes = getenv("BAD_GEOMETRY") ? 0x20000000ull : 0x10000000ull;
+    (void)core.init(&hw, g);
+    replaying = true;
+    FILE *f = fopen(getenv("JOURNAL"), "r");
+    static uint8_t zero[4096];
+    char fail[16];
+    for (unsigned op, a, b, n; f && fscanf(f, "%u %u %u %u %15s", &op, &a, &b, &n, fail) == 5;) {
+        failAt = strcmp(fail, "-") ? fail : nullptr;
+        (void)apply(op, a, b, zero, n);
+    }
+    if (f) fclose(f);
+    replaying = false;
+    failAt = getenv("FAIL_AT");
+}
+extern "C" {
+io_service_t IOServiceGetMatchingService(mach_port_t, CFDictionaryRef) { return 1; }
+CFMutableDictionaryRef IOServiceMatching(const char *) { return nullptr; }
+kern_return_t IOServiceOpen(io_service_t, task_t, uint32_t, io_connect_t *c) { *c = 1; return 0; }
+kern_return_t IOServiceClose(io_connect_t) { return 0; }
+kern_return_t IOObjectRelease(io_object_t) { return 0; }
+kern_return_t IOConnectCallScalarMethod(mach_port_t, uint32_t, const uint64_t *, uint32_t, uint64_t *out, uint32_t *)
+{
+    out[0] = 0x00010000; out[1] = 36;
+    return 0;
+}
+kern_return_t IOConnectCallMethod(mach_port_t, uint32_t sel, const uint64_t *in, uint32_t nin, const void *data,
+                                  size_t len, uint64_t *out, uint32_t *, void *, size_t *)
+{
+    if (sel != 129 || nin != 3) return kIOReturnBadArgument;
+    restore();
+    Status s = Status::Ok;
+    if (in[0] != 5) {
+        static int calls;
+        if (getenv("DIE_AT") && ++calls == atoi(getenv("DIE_AT"))) _exit(99);   // the machine freezes here
+        FILE *f = fopen(getenv("JOURNAL"), "a");
+        fprintf(f, "%u %u %u %zu %s\n", (unsigned)in[0], (unsigned)in[1], (unsigned)in[2], len, failAt ? failAt : "-");
+        fclose(f);
+        s = core.geometryValid() ? apply(in[0], in[1], in[2], data, len) : Status::Unsupported;
+    }
+    out[0] = (uint64_t)core.phase(); out[1] = core.loadedMask(); out[2] = core.geometryValid();
+    out[3] = core.lastStep(); out[4] = (uint64_t)core.lastError(); out[5] = core.tocStaged();
+    out[6] = core.loadedEntries(); out[7] = 0;
+    switch (s) {
+    case Status::Ok: return 0;
+    case Status::Busy: return kIOReturnExclusiveAccess;
+    case Status::BadArgument: return kIOReturnBadArgument;
+    case Status::Unsupported: return kIOReturnUnsupported;
+    case Status::NotReady: return kIOReturnNotReady;
+    default: return kIOReturnTimeout;
+    }
+}
+}
+'''
+
+
 FW_FILES = {
     'psp_13_0_4_toc.bin': 2560,
     'gc_11_0_1_pfp.bin': 263424,
@@ -204,7 +324,13 @@ class PhxBootBringupCli(unittest.TestCase):
     def test_bad_arguments_never_reach_io(self):
         for args in (['bogus'], ['layout', 'extra'], ['status', '1'], ['claim', '1'], ['boot', '--bogus'],
                      [], ['stage-fw'], ['stage-fw', '--fw-dir'], ['stage-fw', '--fw-dir', '/tmp', '--x'],
-                     ['stage-fw', '--fw-dir', '/a', '--fw-dir', '/b'], ['fw-status', 'extra']):
+                     ['stage-fw', '--fw-dir', '/a', '--fw-dir', '/b'], ['fw-status', 'extra'],
+                     ['stage-fw', '--resume'], ['stage-fw', '--fw-dir', '/a', '--stop-after'],
+                     ['stage-fw', '--fw-dir', '/a', '--stop-after', 'finalize'],
+                     ['stage-fw', '--fw-dir', '/a', '--stop-after', ''],
+                     ['stage-fw', '--fw-dir', '/a', '--stop-after', 'toc', '--stop-after', 'toc'],
+                     ['stage-fw', '--fw-dir', '/a', '--resume', '--resume'], ['boot', '--log'],
+                     ['boot', '--resume'], ['boot', '--log', '/a', '--log', '/b'], ['status', '--log', '/a']):
             result, calls = self.run_cli(args)
             self.assertEqual(1, result.returncode, (args, result.stdout, result.stderr))
             self.assertEqual([], calls, args)
@@ -313,6 +439,157 @@ class PhxBootBringupCli(unittest.TestCase):
             result, _ = self.run_cli(['boot'], FAKE_KR=code)
             self.assertEqual(74, result.returncode, code)
             self.assertNotIn('ok', result.stdout)
+
+
+class StageFwAgainstTheCore(unittest.TestCase):
+    """--stop-after, --resume and --log against the kernel's own state machine."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.base = Path(tempfile.mkdtemp())
+        cls.addClassCleanup(shutil.rmtree, cls.base, ignore_errors=True)
+        core = ROOT / 'src/phxbringup/core'
+        (cls.base / 'fake.cpp').write_text(CORE_IOKIT)
+        sanitize = ['-g', '-fsanitize=address,undefined', '-fno-sanitize-recover=all']
+        subprocess.run(['clang', '-std=gnu11', '-O1', *sanitize, '-Wall', '-Wextra', '-Werror', '-c',
+                        str(TOOLS / 'phx_boot_bringup.c'), '-o', str(cls.base / 'tool.o')], check=True)
+        subprocess.run(['clang++', '-std=c++17', '-O1', *sanitize, '-w', f'-I{core}', f'-I{core}/ip',
+                        str(cls.base / 'fake.cpp'), str(core / 'ip/fw_stage_bootstrap.cpp'),
+                        str(cls.base / 'tool.o'), '-framework', 'CoreFoundation', '-framework', 'IOKit',
+                        '-o', str(cls.base / 'tool')], check=True)
+        cls.fw = write_fw_dir(cls.base / 'fw')
+
+    def setUp(self):
+        self.boot = Path(tempfile.mkdtemp(dir=self.base))       # one directory is one boot of the machine
+        self.log = self.boot / 'log'
+
+    def run_tool(self, *args, log=True, **env):
+        args = ['stage-fw', '--fw-dir', str(self.fw), *args] + (['--log', str(self.log)] if log else [])
+        return subprocess.run([str(self.base / 'tool'), *args], capture_output=True, text=True, timeout=60,
+                              env=dict(os.environ, JOURNAL=str(self.boot / 'journal'), TRACE=str(self.boot / 'trace'),
+                                       LOGFILE=str(self.log), **env))
+
+    def ok(self, *args, **kw):
+        result = self.run_tool(*args, **kw)
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        return result.stdout
+
+    def trace(self):
+        path = self.boot / 'trace'
+        return [line.rsplit(' ', 1) for line in path.read_text().splitlines()] if path.exists() else []
+
+    def ops(self):
+        return [op for op, _ in self.trace()]
+
+    def log_text(self):
+        return [line.split(' ', 1)[1] for line in self.log.read_text().splitlines()]
+
+    def test_stopped_and_resumed_run_equals_one_run(self):
+        self.ok(log=False)
+        whole = self.ops()
+        self.setUp()
+        out = self.ok('--stop-after', 'toc')
+        self.assertIn('phase=0(idle)', out)
+        self.assertIn('toc_staged=2304', out)
+        self.assertEqual(['write'], [op.split()[0] for op in self.ops()])       # nothing but unused VRAM
+        out = self.ok('--resume', '--stop-after', 'prelude')
+        self.assertIn('phase=2(tmr_ready)', out)
+        self.assertEqual(['write', 'destroy', 'create', 'toc', 'tmr'], [op.split()[0] for op in self.ops()])
+        out = self.ok('--resume', '--stop-after', 'entries')
+        self.assertIn('loaded_mask=0x1ffff', out)
+        self.assertNotIn('rlc', ' '.join(self.ops()))
+        self.assertNotIn('smu', ' '.join(self.ops()))
+        out = self.ok('--resume')
+        self.assertIn('phase=3(done)', out)
+        self.assertIn('stage-fw: ok', out)
+        self.assertEqual(whole, self.ops())
+
+    def test_resume_on_a_fresh_boot_is_a_whole_run(self):
+        self.assertIn('stage-fw: ok', self.ok('--resume'))
+
+    def test_each_step_is_logged_before_it_touches_hardware(self):
+        self.ok()
+        log = self.log_text()
+        self.assertEqual('stage-fw begin resume=0 stop-after=none', log[0])
+        self.assertEqual('stage-fw end exit=0', log[-1])
+        expected = {'destroy': 'prelude', 'create': 'prelude', 'toc': 'prelude', 'tmr': 'prelude', 'rlc': 'finalize',
+                    'smu': 'finalize', 'delay': 'finalize'}
+        loads = 0
+        for op, lines in self.trace():
+            kind, last = op.split()[0], log[int(lines.split('=')[1]) - 1]
+            if kind == 'load':
+                self.assertTrue(last.startswith(f'load entry {loads} '), last)
+                loads += 1
+            elif kind == 'write':
+                self.assertTrue(last.startswith(f'load entry {loads} ') or last == 'copy toc', last)
+            else:
+                self.assertTrue(last.startswith(expected[kind]), (op, last))
+        self.assertEqual(17, loads)
+
+    def test_a_freeze_leaves_its_step_as_the_last_line(self):
+        self.assertEqual(99, self.run_tool(DIE_AT='2').returncode)              # TOC chunk, then the prelude
+        self.assertEqual('prelude: psp ring, toc, tmr', self.log_text()[-1])
+
+    def test_failure_stops_and_cannot_be_resumed(self):
+        for call in ('write', 'destroy', 'tmr', 'load', 'rlc', 'smu'):
+            with self.subTest(call=call):
+                self.setUp()
+                self.assertEqual(74, self.run_tool(FAIL_AT=call).returncode)
+                self.assertEqual(call, self.ops()[-1].split()[0])
+                self.assertEqual('stage-fw end exit=74', self.log_text()[-1])
+                before = self.ops()
+                result = self.run_tool('--resume')
+                self.assertEqual(74, result.returncode)
+                self.assertIn('failed in this boot', result.stderr)
+                self.assertEqual(before, self.ops())
+
+    def test_half_copied_entry_cannot_be_resumed(self):
+        self.assertEqual(99, self.run_tool(DIE_AT='5').returncode)              # inside entry 0
+        before = self.ops()
+        result = self.run_tool('--resume')
+        self.assertEqual(74, result.returncode)
+        self.assertIn('cut off while copying', result.stderr)
+        self.assertEqual(before, self.ops())
+
+    def test_nothing_runs_twice(self):
+        self.ok('--stop-after', 'prelude')
+        for args in (['--resume', '--stop-after', 'toc'], ['--resume', '--stop-after', 'prelude'], []):
+            before = self.ops()
+            self.assertEqual(74, self.run_tool(*args).returncode, args)
+            self.assertEqual(before, self.ops(), args)
+        self.assertIn('stage-fw: ok', self.ok('--resume'))                      # a refusal is not a failure
+        before = self.ops()
+        for args in ([], ['--resume']):
+            self.assertEqual(74, self.run_tool(*args).returncode, args)
+        self.assertEqual(before, self.ops())
+
+    def test_bad_geometry_touches_nothing(self):
+        for args in ([], ['--resume']):
+            self.assertEqual(74, self.run_tool(*args, BAD_GEOMETRY='1').returncode)
+        self.assertEqual([], self.trace())
+
+    def test_unusable_log_stops_before_the_driver(self):
+        (self.boot / 'target').write_text('')
+        for make in (lambda: self.log.mkdir(), lambda: self.log.symlink_to(self.boot / 'target'),
+                     lambda: os.mkfifo(self.log), lambda: self.log.symlink_to('/dev/null')):
+            make()
+            self.assertEqual(73, self.run_tool().returncode)
+            self.assertEqual([], self.trace())
+            self.log.rmdir() if self.log.is_dir() and not self.log.is_symlink() else self.log.unlink()
+
+    def test_log_that_fills_up_stops_before_the_next_step(self):
+        import resource
+        import signal
+        def limit():
+            signal.signal(signal.SIGXFSZ, signal.SIG_IGN)
+            resource.setrlimit(resource.RLIMIT_FSIZE, (2000, 2000))
+        self.log.write_text('x' * 1870 + '\n')
+        result = subprocess.run([str(self.base / 'tool'), 'stage-fw', '--fw-dir', str(self.fw), '--log', str(self.log)],
+                                capture_output=True, text=True, timeout=60, preexec_fn=limit,
+                                env=dict(os.environ, JOURNAL=str(self.boot / 'journal'),
+                                         TRACE=str(self.boot / 'trace'), LOGFILE=str(self.log)))
+        self.assertEqual(73, result.returncode, result.stderr)
+        self.assertEqual(['write'], [op.split()[0] for op in self.ops()])       # the TOC, never the PSP
 
 
 if __name__ == '__main__':

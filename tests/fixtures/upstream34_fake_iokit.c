@@ -24,6 +24,9 @@ CFMutableDictionaryRef IOServiceMatching(const char *name) {
    assert(!strcmp(name, "PhxBringup"));
    return CFDictionaryCreateMutable(NULL, 0, NULL, NULL);
 }
+/* The carve-out belongs to the machine: 4 GiB on the verified laptop, 2 GiB higher up on an 8700G desktop. */
+static uint64_t carveOut(void) { return is("desktop-8700g") ? 0x7f0000000ull : 0x780000000ull; }
+static uint64_t carveOutBytes(void) { return is("desktop-8700g") ? 0x80000000ull : 0x100000000ull; }
 io_service_t IOServiceGetMatchingService(mach_port_t port, CFDictionaryRef dictionary) {
    (void)port; CFRelease(dictionary); return 1;
 }
@@ -33,10 +36,11 @@ CFTypeRef IORegistryEntryCreateCFProperty(io_registry_entry_t entry, CFStringRef
    int64_t value = 0;
    if (CFEqual(key, CFSTR("phx-build")))
       value = is("build39") ? 39
-            : (is("build36") || is("build36-no-stage") || is("build36-wrong-stage") || is("build36-hello34")) ? 36
+            : (is("build36") || is("build36-no-stage") || is("build36-wrong-stage") || is("build36-hello34") ||
+               is("desktop-8700g")) ? 36
             : 34;
    if (CFEqual(key, CFSTR("phx-stage"))) {
-      if (is("build36") || is("build36-hello34")) return CFRetain(CFSTR("V2"));
+      if (is("build36") || is("build36-hello34") || is("desktop-8700g")) return CFRetain(CFSTR("V2"));
       if (is("build36-wrong-stage")) return CFRetain(CFSTR("V1"));
       return NULL;   /* build 34 publishes no stage: the stable path stays admissible */
    }
@@ -44,14 +48,14 @@ CFTypeRef IORegistryEntryCreateCFProperty(io_registry_entry_t entry, CFStringRef
    if (CFEqual(key, CFSTR("phx-fb-phys"))) {
       if (is("missing")) return NULL;
       if (is("wrong-type")) return CFRetain(CFSTR("32212254720"));
-      value = is("reference") ? 0x6a0000000ll : 0x780000000ll;
+      value = is("reference") ? 0x6a0000000ll : (int64_t)carveOut();
       if (is("zero")) value = 0;
       if (is("negative")) value = -1;
       if (is("unaligned")) ++value;
       if (is("overflow")) value = 0xfffffe000000ll;
    }
    if (CFEqual(key, CFSTR("phx-fb-size"))) {
-      value = is("reference") ? 0x180000000ll : 0x100000000ll;
+      value = is("reference") ? 0x180000000ll : (int64_t)carveOutBytes();
       if (is("zero-size")) value = 0;
       if (is("small-vram")) value = 0x8000000;
    }
@@ -70,7 +74,7 @@ kern_return_t IOConnectCallScalarMethod(mach_port_t connection, uint32_t selecto
    if (out && no) memset(out, 0, *no * sizeof(uint64_t));
    if (selector == 0) {
       assert(ni == 2); out[0] = in[1] ? 1 | (12u << 16) : 1; out[1] = 34;
-      if (is("build36")) out[1] = 36;          /* the v2 shell's HELLO */
+      if (is("build36") || is("desktop-8700g")) out[1] = 36;   /* the v2 shell's HELLO */
       if (is("hello")) out[1] = 39;            /* property says 34, HELLO says 39 */
       if (is("build36-hello34")) out[1] = 34;  /* property says 36/V2, HELLO says 34 */
       if (is("hello-size")) *no = 3;
@@ -83,7 +87,7 @@ kern_return_t IOConnectCallScalarMethod(mach_port_t connection, uint32_t selecto
          ++defaultWrites; if (in[1]) ++tableErrors;
       } else if (in[0] >= 0x2400000 && in[0] < 0x2440000) {
          uint64_t index = (in[0] - 0x2400000) / 8;
-         uint64_t pte = (0x780000000ull + index * 4096) | 0x71;
+         uint64_t pte = (carveOut() + index * 4096) | 0x71;
          uint32_t expected = (in[0] & 4) ? (uint32_t)(pte >> 32) : (uint32_t)pte;
          if ((uint32_t)in[1] != expected) ++tableErrors;
          ++tableWrites;
@@ -126,14 +130,16 @@ kern_return_t IOConnectCallMethod(mach_port_t connection, uint32_t selector,
 }
 
 static void report(void) {
+   const int desktop = is("desktop-8700g");
+   const uint32_t defaultPage = desktop ? 0x7f2440u : 0x782440u;
    printf("{\"fake_IOKit\":true,\"calls\":%u,\"writes\":%u,\"default_writes\":%u,"
           "\"table_writes\":%u,\"table_errors\":%u,\"firmware_submits\":%u,\"first_last_PTE_match\":%s,"
           "\"table_base_match\":%s,\"system_range_match\":%s,\"default_addresses_match\":%s}\n",
           calls, writes, defaultWrites, tableWrites, tableErrors, firmwareSubmits,
           firstLow && firstHigh && lastLow && lastHigh ? "true":"false",
-          tableLow == 0x82400001u && tableHigh == 7 ? "true":"false",
-          sysLow == 0x200000u && sysHigh == 0x203fffu ? "true":"false",
-          sysDefault == 0x782440u && faultDefault == 0x782440u ? "true":"false");
+          tableLow == (desktop ? 0xf2400001u : 0x82400001u) && tableHigh == 7 ? "true":"false",
+          sysLow == 0x200000u && sysHigh == (desktop ? 0x201fffu : 0x203fffu) ? "true":"false",
+          sysDefault == defaultPage && faultDefault == defaultPage ? "true":"false");
 }
 int main(int argc, char **argv) {
    fixture = getenv("PHX34_FIXTURE"); atexit(report);

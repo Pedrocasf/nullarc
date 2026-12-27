@@ -2,14 +2,18 @@
  * phx_boot_bringup.c -- selector 128: the in-kernel one-shot MES/KIQ bring-up (Item #77, B-35 / KI-05).
  *
  *   phx_boot_bringup layout    read-only: the geometry the kernel derived from the live registers + validity
- *   phx_boot_bringup boot [--sdma]
+ *   phx_boot_bringup boot [--sdma] [--log FILE]
  *                              run the fixed sequence once this boot, adopt both queues (flags 0 or UNHALT_SDMA)
  *   phx_boot_bringup claim     mark the GPU driven and re-run matching so PhxAccel starts (once per boot)
  *   phx_boot_bringup status    read-only: latch state, phase, counters, phx-startup bits
  *
- *   phx_boot_bringup stage-fw --fw-dir DIR
+ *   phx_boot_bringup stage-fw --fw-dir DIR [--resume] [--stop-after toc|prelude|entries] [--log FILE]
  *                              selector 129: validate + stage the fixed linux-firmware files through the bounded
  *                              in-kernel PSP firmware state machine (TOC, PRELUDE, 17 entries, FINALIZE)
+ *                              --stop-after ends the run after that stage; --resume continues a stopped run in the
+ *                              same boot, from the state the kernel reports. --log appends one line to FILE, and
+ *                              flushes it to the disk, BEFORE each step, so a frozen machine leaves the step it
+ *                              froze in. A log that cannot be written stops the run before the step.
  *   phx_boot_bringup fw-status read-only: selector 129 phase, mask, geometry validity, last step/error
  *
  * Selector 128 takes exactly two scalars (op, flags); selector 129 takes three (op, arg0, arg1) plus at most
@@ -21,17 +25,20 @@
  *   kIOReturnBusy          (0xe00002d5) -- a bootstrap is running right now
  *   kIOReturnExclusiveAccess (0xe00002c9) -- this boot already ran it (success or failure); never a second program
  *
- * Exit codes: 0 ok, 1 usage, 74 a step failed, 75 firmware file/directory rejected, 77 not root.
+ * Exit codes: 0 ok, 1 usage, 73 the log cannot be written, 74 a step failed, 75 firmware file/directory rejected,
+ * 77 not root.
  */
 #include <IOKit/IOKitLib.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 #define UC_TYPE 0x4E34384Eu
@@ -60,6 +67,7 @@
 #define KIOR_EXCLUSIVE      0xE00002C9u
 #define KIOR_UNSUPPORTED    0xE00002C7u
 #define KIOR_BUSY           0xE00002D5u
+#define EX_LOG_FAILED 73
 #define EX_STEP_FAILED 74
 #define EX_FW_REJECTED 75
 #define EX_NOT_ROOT 77
@@ -99,6 +107,54 @@ static const struct { uint32_t file; uint32_t fileOffset; uint32_t fwType; uint3
     {FF_RLC,  148336u, 25u, 0x880000u, 8704u},
     {FF_RLC,  256u,   8u,  0x300000u, 25088u},
 };
+
+/* PHXN_FWSTAGE phase and step values, as selector 129 reports them. */
+enum { FW_PHASE_IDLE = 0, FW_PHASE_BUSY = 1, FW_PHASE_TMR_READY = 2, FW_PHASE_DONE = 3, FW_PHASE_FAILED = 4 };
+#define FW_STEP_STAGE_ENTRY 3u
+
+enum fw_stop { STOP_NONE = 0, STOP_TOC, STOP_PRELUDE, STOP_ENTRIES };
+static const char *const kStopNames[] = {"", "toc", "prelude", "entries"};
+
+static const char kUsage[] = "usage: %s layout|boot [--sdma] [--log FILE]|claim|status|fw-status|\n"
+                             "       stage-fw --fw-dir DIR [--resume] [--stop-after toc|prelude|entries] "
+                             "[--log FILE]\n";
+
+static int log_fd = -1;
+
+static int log_open(const char *path)
+{
+    /* O_NONBLOCK: a FIFO must be refused below, not waited on. */
+    log_fd = open(path, O_WRONLY | O_APPEND | O_CREAT | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC, 0644);
+    struct stat st;
+    if (log_fd < 0 || fstat(log_fd, &st) != 0 || !S_ISREG(st.st_mode)) {
+        fprintf(stderr, "log %s rejected: %s\n", path, log_fd < 0 ? strerror(errno) : "not a regular file");
+        return EX_LOG_FAILED;
+    }
+    return 0;
+}
+
+/* One line, on the disk itself (F_FULLFSYNC, not only the drive's cache) before this returns. No --log: no-op. */
+__attribute__((format(printf, 1, 2))) static int log_line(const char *fmt, ...)
+{
+    if (log_fd < 0) return 0;
+    char line[256];
+    time_t now = time(NULL);
+    struct tm tm;
+    size_t n = gmtime_r(&now, &tm) ? strftime(line, sizeof line, "%Y-%m-%dT%H:%M:%SZ ", &tm) : 0;
+    va_list ap;
+    va_start(ap, fmt);
+    int m = vsnprintf(line + n, sizeof line - n - 1, fmt, ap);
+    va_end(ap);
+    if (m < 0) m = 0;
+    n += (size_t)m;
+    if (n > sizeof line - 2) n = sizeof line - 2;
+    line[n++] = '\n';
+    if (write(log_fd, line, n) != (ssize_t)n || fcntl(log_fd, F_FULLFSYNC) != 0) {
+        fprintf(stderr, "log write failed: %s; stopped before the next step\n", strerror(errno));
+        return EX_LOG_FAILED;
+    }
+    return 0;
+}
 
 static io_connect_t conn;
 static uint64_t hello_abi, hello_build;
@@ -244,9 +300,8 @@ static int fw_load_all(const char *dir, uint8_t *data[FF_COUNT])
     return 0;
 }
 
-static int fw_stage_region(uint32_t slot, const uint8_t *src, uint32_t len, uint64_t out[8])
+static int fw_stage_region(uint32_t slot, const uint8_t *src, uint32_t off, uint32_t len, uint64_t out[8])
 {
-    uint32_t off = 0;
     while (off < len) {
         uint32_t n = len - off;
         if (n > FW_CHUNK_MAX) n = FW_CHUNK_MAX;
@@ -254,6 +309,102 @@ static int fw_stage_region(uint32_t slot, const uint8_t *src, uint32_t len, uint
         if (kr) return explain_sel(SEL_BOOT_FW_STAGE, kr);
         off += n;
     }
+    return 0;
+}
+
+static int fw_simple(uint32_t op, uint32_t arg0, uint64_t out[8])
+{
+    int kr = fw_call(op, arg0, 0, NULL, 0, out);
+    return kr ? explain_sel(SEL_BOOT_FW_STAGE, kr) : 0;
+}
+
+/* Where a stopped run continues. Only a state that a completed stage leaves behind is accepted: the kernel does not
+ * report how much of a half-copied entry it holds, so that one needs a power-off, like a failure. */
+static int fw_resume_point(uint32_t *phase, uint32_t *toc, uint32_t *entry)
+{
+    uint64_t v[8];
+    int rc = fw_simple(FW_OP_STATUS, 0, v);
+    if (rc) return rc;
+    const char *why = NULL;
+    uint32_t n = 0;
+    while (n < FW_ENTRY_COUNT && (v[1] >> n & 1u)) n++;
+    if (v[2] != 1) why = "the kernel refuses this memory layout";
+    else if (v[0] == FW_PHASE_DONE) why = "the firmware is already running";
+    else if (v[0] == FW_PHASE_FAILED) why = "a step failed in this boot; power off before another try";
+    else if (v[0] == FW_PHASE_IDLE && v[1] == 0 && v[5] <= FW_TOC_BYTES) { /* before the prelude */ }
+    else if (v[0] == FW_PHASE_TMR_READY && v[3] == FW_STEP_STAGE_ENTRY)
+        why = "a run was cut off while copying an entry; power off before another try";
+    else if (v[0] == FW_PHASE_TMR_READY && v[1] == (1u << n) - 1u && v[6] == n && v[5] == FW_TOC_BYTES) { }
+    else why = "unexpected state";
+    if (why) {
+        print_fw_status(v);
+        fprintf(stderr, "cannot resume: %s\n", why);
+        return EX_STEP_FAILED;
+    }
+    *phase = (uint32_t)v[0];
+    *toc = (uint32_t)v[5];
+    *entry = n;
+    return 0;
+}
+
+static int fw_stopped(enum fw_stop at)
+{
+    uint64_t v[8];
+    int rc = fw_simple(FW_OP_STATUS, 0, v);
+    if (rc) return rc;
+    print_fw_status(v);
+    if ((rc = log_line("stage-fw stopped after %s, last_error=%llu", kStopNames[at], (unsigned long long)v[4])))
+        return rc;
+    printf("stage-fw: stopped after %s\n", kStopNames[at]);
+    return 0;
+}
+
+static int stage_fw(uint8_t *const fw[FF_COUNT], int resume, enum fw_stop stop, uint64_t out[8])
+{
+    uint32_t phase = FW_PHASE_IDLE, toc = 0, entry = 0;
+    int rc;
+    if (resume) {
+        if ((rc = fw_resume_point(&phase, &toc, &entry))) return rc;
+        const int past = (stop == STOP_TOC && (phase == FW_PHASE_TMR_READY || toc == FW_TOC_BYTES)) ||
+                         (stop == STOP_PRELUDE && phase == FW_PHASE_TMR_READY) ||
+                         (stop == STOP_ENTRIES && entry == FW_ENTRY_COUNT);
+        if (past) {
+            fprintf(stderr, "nothing to do: %s is already complete\n", kStopNames[stop]);
+            return EX_STEP_FAILED;
+        }
+    }
+    if ((rc = log_line("stage-fw begin resume=%d stop-after=%s", resume, stop ? kStopNames[stop] : "none"))) return rc;
+    if (phase == FW_PHASE_IDLE) {
+        /* 1. TOC slot 0: psp_13_0_4_toc.bin bytes [256, 256+2304). */
+        if (toc < FW_TOC_BYTES) {
+            if ((rc = log_line("copy toc"))) return rc;
+            if ((rc = fw_stage_region(0, fw[FF_TOC] + FW_TOC_FILE_OFF, toc, FW_TOC_BYTES, out))) return rc;
+        }
+        if (stop == STOP_TOC) return fw_stopped(stop);
+        /* 2. PRELUDE: psp destroy -> create 0x1100000 -> raw 0x20 TOC -> raw 0x5 TMR. */
+        if ((rc = log_line("prelude: psp ring, toc, tmr"))) return rc;
+        if ((rc = fw_simple(FW_OP_PRELUDE, 0, out))) return rc;
+    }
+    if (stop == STOP_PRELUDE) return fw_stopped(stop);
+    /* 3. Each fixed entry in bringup5.sh order: stage its file slice, then LOAD_ENTRY. */
+    for (uint32_t i = entry; i < FW_ENTRY_COUNT; i++) {
+        const uint32_t fi = kFwEntries[i].file;
+        if (kFwEntries[i].fileOffset > kFwFiles[fi].size ||
+            kFwEntries[i].size > kFwFiles[fi].size - kFwEntries[i].fileOffset) {
+            fprintf(stderr, "internal firmware table error at entry %u\n", i);
+            return EX_FW_REJECTED;
+        }
+        /* One line covers both halves: a log failure between them would leave an entry that cannot be resumed. */
+        if ((rc = log_line("load entry %u type %u %s", i, kFwEntries[i].fwType, kFwFiles[fi].file))) return rc;
+        if ((rc = fw_stage_region(i + 1u, fw[fi] + kFwEntries[i].fileOffset, 0, kFwEntries[i].size, out))) return rc;
+        if ((rc = fw_simple(FW_OP_LOAD_ENTRY, i, out))) return rc;
+    }
+    if (stop == STOP_ENTRIES) return fw_stopped(stop);
+    /* 4. FINALIZE: AUTOLOAD_RLC, SMU 0x3/0, 0x2/0, 0x16/1, 2 s settle. */
+    if ((rc = log_line("finalize: rlc autoload, gfx power-on"))) return rc;
+    if ((rc = fw_simple(FW_OP_FINALIZE, 0, out))) return rc;
+    print_fw_status(out);
+    printf("stage-fw: ok\n");
     return 0;
 }
 
@@ -271,30 +422,41 @@ static void print_status(const uint64_t v[8])
 int main(int argc, char **argv)
 {
     if (argc < 2) {
-        fprintf(stderr, "usage: %s layout|boot [--sdma]|claim|status|stage-fw --fw-dir DIR|fw-status\n", argv[0]);
+        fprintf(stderr, kUsage, argv[0]);
         return 1;
     }
     uint32_t flags = 0;
     const char *cmd = argv[1];
-    const char *fw_dir = NULL;
+    const char *fw_dir = NULL, *log_path = NULL;
+    int resume = 0;
+    enum fw_stop stop = STOP_NONE;
     int known = !strcmp(cmd, "layout") || !strcmp(cmd, "status") || !strcmp(cmd, "claim") ||
                 !strcmp(cmd, "boot") || !strcmp(cmd, "stage-fw") || !strcmp(cmd, "fw-status");
     if (!known) {
-        fprintf(stderr, "usage: %s layout|boot [--sdma]|claim|status|stage-fw --fw-dir DIR|fw-status\n", argv[0]);
+        fprintf(stderr, kUsage, argv[0]);
         return 1;
     }
     if (!strcmp(cmd, "boot")) {
         for (int i = 2; i < argc; i++) {
             if (!strcmp(argv[i], "--sdma")) flags |= F_UNHALT_SDMA;
+            else if (!strcmp(argv[i], "--log") && i + 1 < argc && !log_path) log_path = argv[++i];
             else { fprintf(stderr, "unknown option %s\n", argv[i]); return 1; }
         }
     } else if (!strcmp(cmd, "stage-fw")) {
         for (int i = 2; i < argc; i++) {
             if (!strcmp(argv[i], "--fw-dir") && i + 1 < argc && !fw_dir) fw_dir = argv[++i];
-            else { fprintf(stderr, "usage: %s stage-fw --fw-dir DIR\n", argv[0]); return 1; }
+            else if (!strcmp(argv[i], "--log") && i + 1 < argc && !log_path) log_path = argv[++i];
+            else if (!strcmp(argv[i], "--resume") && !resume) resume = 1;
+            else if (!strcmp(argv[i], "--stop-after") && i + 1 < argc && !stop) {
+                i++;
+                for (int k = STOP_TOC; k <= STOP_ENTRIES; k++)
+                    if (!strcmp(argv[i], kStopNames[k])) stop = (enum fw_stop)k;
+                if (!stop) { fprintf(stderr, kUsage, argv[0]); return 1; }
+            }
+            else { fprintf(stderr, kUsage, argv[0]); return 1; }
         }
         if (!fw_dir || !*fw_dir) {
-            fprintf(stderr, "usage: %s stage-fw --fw-dir DIR\n", argv[0]);
+            fprintf(stderr, kUsage, argv[0]);
             return 1;
         }
     } else if (argc > 2) {
@@ -306,6 +468,13 @@ int main(int argc, char **argv)
     for (int i = 0; i < FF_COUNT; i++) fw[i] = NULL;
     if (!strcmp(cmd, "stage-fw")) {
         if (fw_load_all(fw_dir, fw)) return EX_FW_REJECTED;   /* validate files before any I/O */
+    }
+    if (log_path) {
+        int lrc = log_open(log_path);
+        if (lrc) {
+            for (int i = 0; i < FF_COUNT; i++) free(fw[i]);
+            return lrc;
+        }
     }
     if (open_kext()) {
         for (int i = 0; i < FF_COUNT; i++) free(fw[i]);
@@ -323,9 +492,10 @@ int main(int argc, char **argv)
         if (kr) rc = explain(kr);
         else print_status(out);
     } else if (!strcmp(cmd, "boot")) {
-        kr = call(OP_BOOT, flags, out);
+        rc = log_line("boot flags=%u: gart, mes, kiq, queues", flags);
+        kr = rc ? 0 : call(OP_BOOT, flags, out);
         if (kr) rc = explain(kr);
-        else { print_status(out); printf("boot: ok\n"); }
+        else if (!rc) { print_status(out); printf("boot: ok\n"); }
     } else if (!strcmp(cmd, "claim")) {
         kr = call(OP_CLAIM, 0, out);
         if (kr) rc = explain(kr);
@@ -335,35 +505,11 @@ int main(int argc, char **argv)
         if (kr) rc = explain_sel(SEL_BOOT_FW_STAGE, kr);
         else print_fw_status(out);
     } else if (!strcmp(cmd, "stage-fw")) {
-        /* 1. TOC slot 0: psp_13_0_4_toc.bin bytes [256, 256+2304). */
-        rc = fw_stage_region(0, fw[FF_TOC] + FW_TOC_FILE_OFF, FW_TOC_BYTES, out);
-        /* 2. PRELUDE: psp destroy -> create 0x1100000 -> raw 0x20 TOC -> raw 0x5 TMR. */
-        if (!rc) {
-            kr = fw_call(FW_OP_PRELUDE, 0, 0, NULL, 0, out);
-            if (kr) rc = explain_sel(SEL_BOOT_FW_STAGE, kr);
-        }
-        /* 3. Each fixed entry in bringup5.sh order: stage its file slice, then LOAD_ENTRY. */
-        for (uint32_t i = 0; !rc && i < FW_ENTRY_COUNT; i++) {
-            const uint32_t fi = kFwEntries[i].file;
-            if (kFwEntries[i].fileOffset > kFwFiles[fi].size ||
-                kFwEntries[i].size > kFwFiles[fi].size - kFwEntries[i].fileOffset) {
-                fprintf(stderr, "internal firmware table error at entry %u\n", i);
-                rc = EX_FW_REJECTED;
-                break;
-            }
-            rc = fw_stage_region(i + 1u, fw[fi] + kFwEntries[i].fileOffset, kFwEntries[i].size, out);
-            if (!rc) {
-                kr = fw_call(FW_OP_LOAD_ENTRY, i, 0, NULL, 0, out);
-                if (kr) rc = explain_sel(SEL_BOOT_FW_STAGE, kr);
-            }
-        }
-        /* 4. FINALIZE: AUTOLOAD_RLC, SMU 0x3/0, 0x2/0, 0x16/1, 2 s settle. */
-        if (!rc) {
-            kr = fw_call(FW_OP_FINALIZE, 0, 0, NULL, 0, out);
-            if (kr) rc = explain_sel(SEL_BOOT_FW_STAGE, kr);
-            else { print_fw_status(out); printf("stage-fw: ok\n"); }
-        }
+        rc = stage_fw(fw, resume, stop, out);
     }
+    /* The result line comes after the hardware is done, so a failure to write it never changes the outcome. */
+    if (rc != EX_LOG_FAILED) (void)log_line("%s end exit=%d", cmd, rc);
+    if (log_fd >= 0) close(log_fd);
     IOServiceClose(conn);
     for (int i = 0; i < FF_COUNT; i++) free(fw[i]);
     return rc;

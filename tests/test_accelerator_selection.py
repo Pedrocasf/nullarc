@@ -99,6 +99,13 @@ int main() {
     assert(select_device()==0 && g_pdev==2);
     devices[0]={0x1002,0x1901};
     assert(select_device()==0 && g_pdev==2); // Same vendor is insufficient.
+    reset(); registry[2].device=0x15bf; // Phoenix1 (Ryzen 7 8700G): both sides must carry 0x15bf.
+    assert(nvmtl_vk_vendor()==0x1002 && g_pci_device==0x15bf);
+    assert(select_device()==-1 && !g_pdev); // A Vulkan device still claiming 0x1900 is refused.
+    devices[1].deviceID=0x15bf;
+    assert(select_device()==0 && g_pdev==2);
+    reset(); registry[2].device=devices[1].deviceID=0x1900;
+    assert(nvmtl_vk_vendor()==0x1002);
     devices[0]=devices[1];
     assert(select_device()==-1 && !g_pdev); // Same-model ambiguity fails closed.
     devices[0]=devices[1]={0x10de,0x28e0};
