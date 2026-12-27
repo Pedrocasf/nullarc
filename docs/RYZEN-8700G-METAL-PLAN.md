@@ -1,6 +1,7 @@
 # Ryzen 7 8700G: Metal in programs
 
-**Status: E1 to E3 passed. Nothing is installed, and the GPU has not run any job.** This is step D5 of the
+**Status: done on one 8700G (2026-12-27). E1 to E9 passed: a small test program calculates and draws
+correctly through Metal on two cold starts, and the desktop ran for 30 minutes with the GPU claimed.** This is step D5 of the
 [display plan](RYZEN-8700G-DISPLAY-PLAN.md). Each step marked **Approve** needs the owner's yes at the time.
 
 Goal: a small test program draws and computes on the 780M through Metal. Apple's `IONDRVFramebuffer` keeps driving the
@@ -124,6 +125,11 @@ and a full disk also passed, with the right owner and permissions. The script is
 stick, as an identical copy. In Recovery on the 8700G, `check` run from the stick
 found macOS and reported nothing installed. A real `remove` has not been run in Recovery.
 
+### E4: result
+
+Another device logged in over SSH twice: once with a user logged in, and once at the login window. FileVault is off, so SSH is
+available before login.
+
 ### E6: installing
 
 ```sh
@@ -132,6 +138,9 @@ sudo sh tools/phxmetal-files.sh install --stage build/8700g/metal/stage \
 ```
 
 It must end with `INSTALL OK`. **Undo:** `phxmetal-files.sh remove`, with `sudo` in macOS and without it in Recovery.
+
+**Result (2026-12-27): passed.** `INSTALL OK`, then a full shutdown and a normal start from `PHXTEST`. The files still matched, no
+program had loaded them, `NMXAccel` was absent, `IONDRVFramebuffer` kept the screen, and there was no panic.
 
 ### Before E5, E7, E8 and E9
 
@@ -151,9 +160,14 @@ rise: Mesa waits in 20 ms slices ([KNOWN_ISSUES.md](../KNOWN_ISSUES.md)). Save t
 ### E5: first Vulkan job
 
 `vkprobe` must report `1002:15bf`, compile, and print `256/256 correct`. Read that line: the program exits with 0 even when the
-numbers are wrong. This GPU job has never been tried on an 8700G.
+numbers are wrong.
+
+**Result (2026-12-27, one start from `PHXTEST`): passed.** `vkprobe` found one GPU, `1002:15bf`, and printed `256/256 correct`.
+`phx-startup` stayed at `0xf`, all four fault counters stayed 0, and the kernel log shows no GPU error. This was one small job, once.
 
 ### E7: claiming
+
+SSH logins cannot read the Documents folder, so run the tools from a copy elsewhere in the home folder.
 
 1. Start the Mac and stay at the login window. From the other device, log in with SSH.
 2. `stat -f %Su /dev/console` must say `root`. If it names a user, someone is logged in: shut down and start over.
@@ -162,6 +176,10 @@ numbers are wrong. This GPU job has never been tried on an 8700G.
 5. Wait 90 seconds. The kernel log should say that `MetalPluginName` was restored without arming.
 
 Shut down from SSH afterwards.
+
+**Result (2026-12-27): passed.** `phx-startup` was `0x1f` for the whole 90 seconds, `NMXAccel` started, all four fault counters
+stayed 0 and there was no panic. After 60 seconds the log said that `MetalPluginName` was restored without arming, and that
+WindowServer stays on `IONDRVFramebuffer`.
 
 ### E8: Metal tests, in this order
 
@@ -172,10 +190,46 @@ Shut down from SSH afterwards.
 | `mtlprobe render` | A triangle drawn off screen and read back correctly |
 | The last two, 20 times each | Still correct, counters unchanged |
 
+**Result (2026-12-27, one cold start, at the login window): passed.** Metal listed one device, class `NVMTLDevice`. All 21 compute
+runs gave `4096/4096 correct`, and all 21 drawings had 32640 red, 32896 blue and no other pixels. All fault counters and
+`debug.phx_wait_timeouts` stayed 0, and the plugin's log shows `cswave32` and the 32-wide pin on. The clock was held at 800 MHz, so
+this says nothing about speed.
+
 Stop at the first failure. Neural networks, video, games, browsers and benchmarks are not part of D5. Do not run
 `hangprobe`: it hangs the GPU on purpose.
 
+### E9: result
+
+**Passed (2026-12-27), from a second cold start.** All of E8 passed again with the same numbers. Then came a login and 30 minutes of
+desktop use, sampled 180 times, 10 seconds apart:
+
+| Reading | Result |
+|---|---|
+| `phx-startup` | `0x1f` every time |
+| Fault counters and `debug.phx_wait_timeouts` | 0 every time |
+| WindowServer | Never restarted; no new crash report |
+| Graphics temperature | 26 to 43 °C, average 30 °C |
+| Whole chip power | 1 to 60 W, average 23 W |
+
+What this does not show: no app apart from `mtlprobe` was given Metal, the desktop was still drawn by the CPU, and the GPU itself
+was idle during the 30 minutes. The clock was capped at 800 MHz. Long or heavy GPU work, neural networks, video, sleep and GPU
+reset remain untested.
+
 ## The GPU that never goes idle
+
+**Update from E5: it went idle after its first job.** The load reading was 0% a minute later, at 14 to 35 W for the whole chip.
+
+| Register | Before the job | After it |
+|---|---|---|
+| `0x305d`, `0x305c` (doorbell range) | `0x450`, `0x0` | the same |
+| `0x2004` (`GRBM_STATUS`) | `0xa800302c`, busy | `0x0000302c`, idle |
+| `0x2002` | `0x1000800c` | `0x0000000c` |
+| `0x2087` | `0x90000001` | `0x00000000` |
+
+SDMA was halted throughout, so it does not explain the 99% reading. Something left active by `boot` until a first job is more
+likely. E7 fits this: with
+no job sent, the same registers stayed busy after `claim`. In E8 they went idle
+again after the first jobs, and in E9 again, so it has happened on all three starts that ran one. What follows was written before E5.
 
 After `boot` the GPU reports 99% load with nothing running. Reading the code rules out two suspects and leaves one:
 
@@ -221,5 +275,5 @@ private interfaces the plugin uses, so the rule stays: undo before updating.
 
 ## Done when
 
-E9 passes: Metal reports one 780M, and two cold starts show no hang, reset or fault. Then D6, the
+E9 passes: Metal reports one 780M, and two cold starts show no hang, reset or fault. It has. Next is D6, the
 [display takeover](RYZEN-8700G-DISPLAY-PLAN.md).

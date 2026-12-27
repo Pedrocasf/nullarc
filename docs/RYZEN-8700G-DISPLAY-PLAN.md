@@ -1,6 +1,7 @@
 # Ryzen 7 8700G: taking over the display
 
-**Status: D0 to D4 passed. `PhxAccel` is installed and loads, but is switched off: it has never driven the GPU or the screen here.** Each step marked **Approve** needs the owner's yes at the time.
+**Status: D0 to D5 passed. `PhxAccel` runs the GPU for Metal after a manual `claim`
+([results](RYZEN-8700G-METAL-PLAN.md)). It has never driven the screen here.** Each step marked **Approve** needs the owner's yes at the time.
 The [firmware stage](RYZEN-8700G-FIRMWARE-PLAN.md) is done and comes first in every session that uses the GPU.
 
 ## What the code says
@@ -11,8 +12,8 @@ black panel. `phx_v2_startup.py` enforces this: `desktop: "m2"` requires `claim:
 
 | Stage | Screen driven by | Accelerator |
 |---|---|---|
-| Now | Apple's `IONDRVFramebuffer` | None |
-| **M1** | Apple's `IONDRVFramebuffer` | `NMXAccel`: Metal works in programs, the desktop is still drawn by the CPU |
+| Before D5 | Apple's `IONDRVFramebuffer` | None |
+| **M1** (now, after `claim`) | Apple's `IONDRVFramebuffer` | `NMXAccel`: Metal works in programs, the desktop is still drawn by the CPU |
 | **M2** | `PhxAMDFB` | `NMXAccel`: the desktop is drawn by the GPU |
 
 **The takeover itself is mild.** `PhxAMDFB` keeps the picture the BIOS set up: same memory, resolution and refresh rate. It

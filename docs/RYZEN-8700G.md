@@ -2,8 +2,9 @@
 
 **Status: experimental.** One 8700G has booted with `PhxBringup` alone (build 36): it attached and its SMU telemetry
 ran. The GPU's firmware has loaded and MES has run both queues for 30 minutes on two cold starts
-([results](RYZEN-8700G-FIRMWARE-PLAN.md)). Display takeover and Metal have not been tried, so nothing here is a hardware
-acceptance claim.
+([results](RYZEN-8700G-FIRMWARE-PLAN.md)). A small Metal test program calculates and draws correctly, also on two cold starts
+([results](RYZEN-8700G-METAL-PLAN.md)). Display takeover, real apps and heavy GPU work have not been tried, so nothing here is a
+hardware acceptance claim.
 
 The 8700G carries the same Radeon 780M as the verified laptop (`gfx1103`, 12 CUs) and uses the same firmware set. What
 differs is its identity and the desktop platform around it.
@@ -48,7 +49,7 @@ python3 tools/nullarc_probe_hw.py --simulate --pci-id 0x15bf --rev-id 0x06 \
 ## Test order
 
 Go in this order, with a bootable recovery EFI at hand and owner approval for each step. Only steps 1
-to 3 have been seen on an 8700G (macOS 26.6.2: 2 GiB UMA at `0x7f0000000`, 4 GiB at `0x770000000`).
+to 4 have been seen on an 8700G (macOS 26.6.2: 2 GiB UMA at `0x7f0000000`, 4 GiB at `0x770000000`).
 
 1. `PhxBringup` attaches; `phx-fb-mc-base` is `0x8000000000` and the BAR0 length is 256 MiB.
 2. PSP and MES start, and the SMU answers ([plan](RYZEN-8700G-FIRMWARE-PLAN.md)). The SMU's driver interface version
