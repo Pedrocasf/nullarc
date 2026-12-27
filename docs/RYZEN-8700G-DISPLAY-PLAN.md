@@ -49,7 +49,7 @@ is then present whichever USB stick starts the Mac. Leave the disabled copy on t
 | D2 **Approve** | Set a harmless NVRAM variable, restart, delete it, restart | NVRAM, one test variable | It survives the first restart and is gone after the second |
 | D3 **Approve** | Make a rescue USB stick: a copy of `PHXTEST` plus `-phxfboff -phxacceloff` | A third stick only | It starts macOS, with both arguments in `kern.bootargs` |
 | D4 **Approve** | Back up `/Library/Extensions` and the AuxKC, then add `PhxAccel` to both. **Not armed, not claimed** | Internal disk | Two normal starts; `PhxAccel` loaded, `IONDRVFramebuffer` still drives the screen, no `NMXAccel` |
-| D5 **Approve** | M1: install Mesa and the Metal plugin, start the firmware, `claim`, run small Metal tests. **Needs its own plan** | Internal disk | Metal reports one 780M; two cold starts with no hang, reset or fault |
+| D5 **Approve** | M1: install Mesa and the Metal plugin, start the firmware, `claim`, run small Metal tests ([plan](RYZEN-8700G-METAL-PLAN.md)) | Internal disk | Metal reports one 780M; two cold starts with no hang, reset or fault |
 | D6 **Approve** | M2: install the startup job with `desktop: "m2"`, set `phxfb-boot=1`, shut down, start | NVRAM and a startup job | See below |
 | D7 | Watch for 1 hour, then repeat D6 from a cold start | NVRAM again | No error, hang, reset, memory fault or WindowServer crash |
 

@@ -55,7 +55,8 @@ to 3 have been seen on an 8700G (macOS 26.6.2: 2 GiB UMA at `0x7f0000000`, 4 GiB
    must be 8; other AGESA firmware may differ and is refused.
 3. The monitor is driven by OTG0/HUBP0. The driver assumes this, and an external output may be lit on another pipe.
    Where it is, keep `debug.phxfb_zerocopy=0` and `debug.phxfb_hwcursor=0`.
-4. RADV reports `1002:15bf` and Metal creates a device, with Apple's framebuffer still driving the screen.
+4. RADV reports `1002:15bf` and Metal creates a device, with Apple's framebuffer still driving the screen
+   ([plan](RYZEN-8700G-METAL-PLAN.md)).
 5. `PhxAMDFB` takes over ([plan](RYZEN-8700G-DISPLAY-PLAN.md)). It needs step 4: without the accelerator the panel is
    expected to be black. It still describes the display as built-in, and there is no hotplug or mode switching, so leave
    the monitor connected and powered.
