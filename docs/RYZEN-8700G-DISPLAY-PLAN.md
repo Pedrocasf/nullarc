@@ -1,6 +1,6 @@
 # Ryzen 7 8700G: taking over the display
 
-**Status: D0 to D3 passed. `PhxAccel` has not been installed or run on an 8700G.** Each step marked **Approve** needs the owner's yes at the time.
+**Status: D0 to D4 passed. `PhxAccel` is installed and loads, but is switched off: it has never driven the GPU or the screen here.** Each step marked **Approve** needs the owner's yes at the time.
 The [firmware stage](RYZEN-8700G-FIRMWARE-PLAN.md) is done and comes first in every session that uses the GPU.
 
 ## What the code says
@@ -109,6 +109,38 @@ The rescue stick is a copy of `PHXTEST` that differs only in `boot-args`; every 
 and there was no panic. `PhxAccel` was not installed, so this proves the stick starts the Mac, not yet that the arguments
 stop the driver.
 
+### D4: install, switched off
+
+`tools/phxaccel-install.sh` copies the driver to `/Library/Extensions`, links a new AuxKC next to the old one, checks that it
+holds the old kexts plus `PhxAccel` and nothing else, and then swaps it in. If a step fails it takes everything back out. Do not use
+`tools/phxctl/inst_accel.sh` or `inst_m2.sh` for this: they also change the EFI partition or the Metal plugin.
+
+Before: a finished full backup, the [undo](PHXACCEL-UNDO.md) on the rescue stick, macOS still at the build D0 was run on, and no
+firmware started since the last start.
+
+```sh
+sh tools/phxaccel-install.sh check --driver build/8700g/PhxAccel.kext --backup /Volumes/PHXRESCUE/backup \
+  --sha256 e7b5c6b8e269c6bce28c4b081a0140c9e13db1af6e3477762daef2fb311aaa51
+sudo sh tools/phxaccel-install.sh install --driver build/8700g/PhxAccel.kext --backup /Volumes/PHXRESCUE/backup \
+  --sha256 e7b5c6b8e269c6bce28c4b081a0140c9e13db1af6e3477762daef2fb311aaa51
+```
+
+1. After `INSTALL OK`, shut down. Make the first start from the **rescue stick**, so both kill switches are set.
+2. macOS may report a new system extension. Only the owner may allow it (System Settings, Privacy & Security); macOS may then
+   rebuild the AuxKC itself, so check its contents again and restart, still from the rescue stick.
+3. When that start is good, make two from `PHXTEST`.
+
+After every start: `kmutil showloaded` lists `com.luuumi.PhxAccel`, `ioreg -rc IONDRVFramebuffer` still shows the screen, `ioreg`
+shows no `PhxAMDFB` or `NMXAccel`, and there is no panic. **Undo:** `phxaccel-undo.sh undo`.
+
+**Result:** passed. Installed on macOS 26.6.2 with automatic macOS updates turned off. macOS asked the owner to approve `PhxAccel` and did not
+rebuild the collection. On the first start, from the rescue stick, `PhxAccel` 0.3 loaded, logged `-phxfboff: leaving the firmware
+framebuffer`, and `IONDRVFramebuffer` kept the screen, with no `NMXAccel` and no panic. This proves `-phxfboff`; `-phxacceloff`
+cannot be told apart from an unclaimed GPU here. Two starts from `PHXTEST`, without the kill switches, were also clean: the driver
+logged `NVRAM phxfb-boot not set: leaving the firmware framebuffer this boot`.
+
+Do not update macOS while `PhxAccel` is installed: undo first, then repeat D0 and D4 on the new version.
+
 ### D6: what a good takeover looks like
 
 The desktop appears within 2 minutes of the Apple logo, a little later than usual. Then all of these hold:
@@ -141,7 +173,6 @@ Recovery passed. A full backup of the Mac is still needed before D4.
 ## Open risks
 
 - `NMXAccel` subclasses undocumented Apple classes. D0 found no mismatch, but a panic is still possible.
-- D4 is the first change to the internal disk. Make a full backup first.
 - The GPU never goes idle after `boot` (see the firmware plan). The effect on a GPU-drawn desktop is unknown.
 - Sleep is untested. Keep the Mac awake in every step after `boot`.
 - Apple's HighPoint and AppleMobileDevice kexts are already in the AuxKC. Rebuilding it must keep them. Check with
